@@ -83,8 +83,10 @@ const getStoredCustomSocketUrl = (): string | null => {
  * Resolves user custom URL, process.env.NEXT_PUBLIC_SOCKET_URL, or host IP fallback
  */
 function getSocketServerUrls(customUrl?: string | null): string[] {
+  const RENDER_BACKEND_URL = 'https://board-game-backend-ba8c.onrender.com';
+
   if (typeof window === 'undefined') {
-    return [process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:3000', 'http://localhost:3001'];
+    return [process.env.NEXT_PUBLIC_SOCKET_URL || RENDER_BACKEND_URL, 'http://localhost:3000', 'http://localhost:3001'];
   }
 
   const hostname = window.location.hostname;
@@ -104,33 +106,29 @@ function getSocketServerUrls(customUrl?: string | null): string[] {
     }
   }
 
-  // 2. Same-origin URL (e.g. http://localhost:3000, http://192.168.1.161:3000, or https://public-poets-smell.loca.lt)
-  // Auto-connects instantly when running server.ts (unified Next.js + Socket.IO) or proxied tunnels
-  if (origin && !urls.includes(origin)) {
-    urls.push(origin);
-  }
-
-  // 3. Dynamic host IP with port 3001 (fallback for separate dev server)
-  if (hostname && protocol !== 'https:') {
-    const port3001Url = `${protocol}//${hostname}:3001`;
-    if (!urls.includes(port3001Url)) {
-      urls.push(port3001Url);
-    }
-  }
-
-  // 4. NEXT_PUBLIC_SOCKET_URL if explicitly configured
+  // 2. Explicit Environment Variable if configured
   if (envUrl && envUrl.trim().length > 0) {
     const trimmedEnv = envUrl.trim().replace(/\/+$/, '');
-    if (protocol === 'https:' && trimmedEnv.startsWith('http:')) {
-      // Ignore HTTP env on HTTPS
-    } else if (!urls.includes(trimmedEnv)) {
+    if (!(protocol === 'https:' && trimmedEnv.startsWith('http:')) && !urls.includes(trimmedEnv)) {
       urls.push(trimmedEnv);
     }
   }
 
-  // 5. Fallback default
-  if (protocol !== 'https:' && !urls.includes('http://localhost:3001')) {
-    urls.push('http://localhost:3001');
+  // 3. Localhost dev server (if running locally on localhost/127.0.0.1)
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    if (origin && !urls.includes(origin)) {
+      urls.push(origin);
+    }
+  }
+
+  // 4. Default Production Backend URL on Render (Auto Connects on Netlify / Cloud)
+  if (!urls.includes(RENDER_BACKEND_URL)) {
+    urls.push(RENDER_BACKEND_URL);
+  }
+
+  // 5. Fallback same-origin URL for local HTTP
+  if (origin && !urls.includes(origin) && protocol !== 'https:') {
+    urls.push(origin);
   }
 
   return urls;
