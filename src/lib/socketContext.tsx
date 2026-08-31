@@ -66,7 +66,13 @@ const SocketContext = createContext<SocketContextType>({
 const getStoredCustomSocketUrl = (): string | null => {
   if (typeof window === 'undefined') return null;
   try {
-    return window.localStorage.getItem('diabetes_game_socket_url');
+    const stored = window.localStorage.getItem('diabetes_game_socket_url');
+    // If accessing via HTTPS (tunnel / cloud), clear and ignore stale HTTP localhost URLs to avoid mixed content errors
+    if (stored && window.location.protocol === 'https:' && stored.startsWith('http:')) {
+      window.localStorage.removeItem('diabetes_game_socket_url');
+      return null;
+    }
+    return stored;
   } catch (e) {
     return null;
   }
@@ -88,20 +94,24 @@ function getSocketServerUrls(customUrl?: string | null): string[] {
 
   const urls: string[] = [];
 
-  // 1. Custom URL set by user in localStorage / UI
+  // 1. Custom URL set by user (only use if not mixed content)
   if (customUrl && customUrl.trim().length > 0) {
-    urls.push(customUrl.trim().replace(/\/+$/, ''));
+    const trimmed = customUrl.trim().replace(/\/+$/, '');
+    if (protocol === 'https:' && trimmed.startsWith('http:')) {
+      console.warn('[Socket Engine] Ignoring HTTP custom socket URL on HTTPS page to avoid mixed content error.');
+    } else {
+      urls.push(trimmed);
+    }
   }
 
-  // 2. Same-origin URL (e.g. http://localhost:3000 or http://192.168.1.50:3000)
-  // Auto-connects instantly when running server.ts or unified deployment
+  // 2. Same-origin URL (e.g. http://localhost:3000, http://192.168.1.161:3000, or https://public-poets-smell.loca.lt)
+  // Auto-connects instantly when running server.ts (unified Next.js + Socket.IO) or proxied tunnels
   if (origin && !urls.includes(origin)) {
     urls.push(origin);
   }
 
-  // 3. Dynamic host IP with port 3001 (e.g. http://localhost:3001 or http://192.168.1.50:3001)
-  // Auto-connects mobile / LAN devices when running npm run dev (dual port)
-  if (hostname) {
+  // 3. Dynamic host IP with port 3001 (fallback for separate dev server)
+  if (hostname && protocol !== 'https:') {
     const port3001Url = `${protocol}//${hostname}:3001`;
     if (!urls.includes(port3001Url)) {
       urls.push(port3001Url);
@@ -111,13 +121,15 @@ function getSocketServerUrls(customUrl?: string | null): string[] {
   // 4. NEXT_PUBLIC_SOCKET_URL if explicitly configured
   if (envUrl && envUrl.trim().length > 0) {
     const trimmedEnv = envUrl.trim().replace(/\/+$/, '');
-    if (!urls.includes(trimmedEnv)) {
+    if (protocol === 'https:' && trimmedEnv.startsWith('http:')) {
+      // Ignore HTTP env on HTTPS
+    } else if (!urls.includes(trimmedEnv)) {
       urls.push(trimmedEnv);
     }
   }
 
-  // 5. Fallback defaults
-  if (!urls.includes('http://localhost:3001')) {
+  // 5. Fallback default
+  if (protocol !== 'https:' && !urls.includes('http://localhost:3001')) {
     urls.push('http://localhost:3001');
   }
 

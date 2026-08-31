@@ -209,7 +209,7 @@ export default function RoomPage() {
 
   // Computations
   const playerCount = gameState?.players?.length || 0;
-  const minPlayers = 3;
+  const minPlayers = 2;
   const maxPlayers = 6;
   const hasMinPlayers = playerCount >= minPlayers && playerCount <= maxPlayers;
   const allNonHostReady = gameState?.players?.length
@@ -380,7 +380,7 @@ export default function RoomPage() {
                 <span>ผู้เล่น:</span>
                 <span
                   className={`font-bold text-base px-2.5 py-0.5 rounded-full ${
-                    playerCount >= 3
+                    playerCount >= 2
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                       : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                   }`}
@@ -392,7 +392,7 @@ export default function RoomPage() {
               {playerCount < minPlayers ? (
                 <div className="text-xs text-amber-300 bg-amber-500/10 px-3 py-1.5 rounded-xl border border-amber-500/20 flex items-center gap-1.5">
                   <AlertCircle className="w-4 h-4 shrink-0 text-amber-400" />
-                  <span>ต้องมีผู้เล่นอย่างน้อย 3 คน</span>
+                  <span>ต้องมีผู้เล่นอย่างน้อย 2 คน</span>
                 </div>
               ) : !allNonHostReady ? (
                 <div className="text-xs text-amber-300 bg-amber-500/10 px-3 py-1.5 rounded-xl border border-amber-500/20 flex items-center gap-1.5">
@@ -443,7 +443,7 @@ export default function RoomPage() {
                   <span>วิธีเชิญผู้อื่นร่วมเล่น (Multiplayer Invite)</span>
                 </div>
                 <span className="text-[10px] bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full font-medium">
-                  3 - 6 คน
+                  2 - 6 คน
                 </span>
               </div>
 
