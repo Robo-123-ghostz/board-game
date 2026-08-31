@@ -304,8 +304,8 @@ class ServerGameEngine {
       return { success: false, error: 'เฉพาะผู้สร้างห้องเท่านั้นที่เริ่มเกมได้' };
     }
 
-    if (game.players.length < 2) {
-      return { success: false, error: 'ต้องมีผู้เล่นอย่างน้อย 2 คน' };
+    if (game.players.length < 3) {
+      return { success: false, error: 'ต้องมีผู้เล่นอย่างน้อย 3 คน' };
     }
 
     if (game.players.length > 6) {

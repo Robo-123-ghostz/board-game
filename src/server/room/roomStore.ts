@@ -46,7 +46,7 @@ class RoomManager {
       code,
       name: `ห้องของ ${hostName}`,
       maxPlayers: 6,
-      minPlayers: 2,
+      minPlayers: 3,
       status: 'LOBBY',
       hostId: playerId,
       players: [hostPlayer],
@@ -208,7 +208,7 @@ class RoomManager {
     }
 
     if (room.players.length < room.minPlayers) {
-      return { success: false, error: 'ต้องมีผู้เล่นอย่างน้อย 2 คน' };
+      return { success: false, error: 'ต้องมีผู้เล่นอย่างน้อย 3 คน' };
     }
 
     const unreadyPlayer = room.players.find((p) => !p.isHost && !p.isReady);

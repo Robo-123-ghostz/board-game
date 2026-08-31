@@ -114,7 +114,7 @@ export default function HomePage() {
           </div>
           <div className="glass-card p-4 rounded-2xl flex flex-col items-center justify-center space-y-2 border border-slate-800 hover:border-amber-500/40 transition-colors">
             <Users className="w-6 h-6 text-amber-400" />
-            <span className="text-xs sm:text-sm font-medium text-slate-300">Multiplayer 2-6 คน</span>
+            <span className="text-xs sm:text-sm font-medium text-slate-300">Multiplayer 3-6 คน</span>
           </div>
         </div>
 
