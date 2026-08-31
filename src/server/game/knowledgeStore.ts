@@ -156,15 +156,22 @@ export const KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
   },
 ];
 
-// Returns client payload (WITHOUT correctIndex for server authority!)
+// Returns client payload with shuffled options (WITHOUT correctIndex for server authority!)
 export function getRandomKnowledgeQuestionPayload(): KnowledgeQuestionClientPayload {
   const randomIndex = Math.floor(Math.random() * KNOWLEDGE_QUESTIONS.length);
   const q = KNOWLEDGE_QUESTIONS[randomIndex];
 
+  // Fisher-Yates shuffle options
+  const shuffledOptions = [...q.options] as [string, string, string, string];
+  for (let i = shuffledOptions.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffledOptions[i], shuffledOptions[j]] = [shuffledOptions[j], shuffledOptions[i]];
+  }
+
   return {
     questionId: q.id,
     question: q.question,
-    options: q.options,
+    options: shuffledOptions,
     pointsBonus: q.pointsBonus,
   };
 }
@@ -172,7 +179,8 @@ export function getRandomKnowledgeQuestionPayload(): KnowledgeQuestionClientPayl
 // Server authority validation
 export function evaluateKnowledgeAnswer(
   questionId: string,
-  selectedIndex: number
+  selectedIndex: number,
+  currentOptions?: [string, string, string, string]
 ): { isCorrect: boolean; correctIndex: number; explanation: string; pointsBonus: number } {
   const q = KNOWLEDGE_QUESTIONS.find((item) => item.id === questionId);
 
@@ -185,12 +193,28 @@ export function evaluateKnowledgeAnswer(
     };
   }
 
-  const isCorrect = q.correctIndex === selectedIndex;
+  // The correct answer text in KNOWLEDGE_QUESTIONS
+  const correctAnswerText = q.options[q.correctIndex];
+
+  // If currentOptions (shuffled options) is provided, find the index of correctAnswerText in currentOptions
+  let correctIndexInActiveQuiz = q.correctIndex;
+  let isCorrect = false;
+
+  if (currentOptions && Array.isArray(currentOptions)) {
+    const foundIdx = currentOptions.indexOf(correctAnswerText);
+    if (foundIdx !== -1) {
+      correctIndexInActiveQuiz = foundIdx;
+    }
+    isCorrect = selectedIndex === correctIndexInActiveQuiz;
+  } else {
+    isCorrect = selectedIndex === q.correctIndex;
+  }
 
   return {
     isCorrect,
-    correctIndex: q.correctIndex,
+    correctIndex: correctIndexInActiveQuiz,
     explanation: q.explanation,
     pointsBonus: isCorrect ? q.pointsBonus : 0,
   };
 }
+

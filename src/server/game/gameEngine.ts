@@ -738,7 +738,7 @@ class ServerGameEngine {
     const player = game.players.find((p) => p.id === playerId);
     if (!player) return { success: false, error: 'ไม่พบผู้เล่น' };
 
-    const evalResult = evaluateKnowledgeAnswer(questionId, selectedIndex);
+    const evalResult = evaluateKnowledgeAnswer(questionId, selectedIndex, game.activeQuiz.options);
 
     if (evalResult.isCorrect) {
       player.score += evalResult.pointsBonus;
