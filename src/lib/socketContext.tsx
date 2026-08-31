@@ -384,24 +384,37 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleReady = () => {
-    if (!socket || !session?.roomCode || !session?.playerId) return;
-    socket.emit('player:ready', { roomCode: session.roomCode, playerId: session.playerId });
+    const roomCode = session?.roomCode || gameState?.roomCode;
+    const playerId = session?.playerId || gameState?.players?.find((p) => p.socketId === socket?.id)?.id;
+    if (!socket || !roomCode || !playerId) return;
+    socket.emit('player:ready', { roomCode, playerId });
+    socket.emit('toggle-ready', { roomCode, playerId });
   };
 
   const setMaxRounds = (maxRounds: number) => {
-    if (!socket || !session?.roomCode || !session?.playerId) return;
+    const roomCode = session?.roomCode || gameState?.roomCode;
+    const hostPlayerId = session?.playerId || gameState?.players?.find((p) => p.isHost)?.id;
+    if (!socket || !roomCode || !hostPlayerId) return;
     setLastError(null);
-    socket.emit('room:set-max-rounds', { roomCode: session.roomCode, hostPlayerId: session.playerId, maxRounds });
-  };
-
-  const startGame = () => {
-    if (!socket || !session?.roomCode || !session?.playerId) return;
-    setLastError(null);
-    socket.emit('game:start', { roomCode: session.roomCode, hostPlayerId: session.playerId }, (res: any) => {
+    socket.emit('room:set-max-rounds', { roomCode, hostPlayerId, maxRounds }, (res: any) => {
       if (res && !res.success && res.error) {
         setLastError(res.error);
       }
     });
+    socket.emit('set-max-rounds', { roomCode, hostPlayerId, maxRounds });
+  };
+
+  const startGame = () => {
+    const roomCode = session?.roomCode || gameState?.roomCode;
+    const hostPlayerId = session?.playerId || gameState?.players?.find((p) => p.isHost)?.id;
+    if (!socket || !roomCode || !hostPlayerId) return;
+    setLastError(null);
+    socket.emit('game:start', { roomCode, hostPlayerId }, (res: any) => {
+      if (res && !res.success && res.error) {
+        setLastError(res.error);
+      }
+    });
+    socket.emit('start-game', { roomCode, hostPlayerId });
   };
 
   const playCard = (cardId: string, targetPlayerId?: string) => {

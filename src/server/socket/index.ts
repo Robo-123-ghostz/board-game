@@ -255,6 +255,7 @@ export function initializeSocketServer(httpServer: HttpServer) {
     socket.on('toggle-ready', handlePlayerReady);
 
     socket.on('room:set-max-rounds', handleSetMaxRounds);
+    socket.on('set-max-rounds', handleSetMaxRounds);
     socket.on('game:start', handleGameStart);
     socket.on('start-game', handleGameStart);
 
