@@ -6,7 +6,7 @@ loadEnvConfig(process.cwd());
 
 import { initializeSocketServer } from '../src/server/socket/index';
 
-const port = parseInt(process.env.SOCKET_PORT || '3001', 10);
+const port = parseInt(process.env.PORT || process.env.SOCKET_PORT || '3001', 10);
 
 const httpServer = createServer((req, res) => {
   res.writeHead(200, {
