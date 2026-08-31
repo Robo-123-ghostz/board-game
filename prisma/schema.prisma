@@ -1,0 +1,87 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomStatus {
+  LOBBY
+  WAITING
+  PLAYING
+  FINISHED
+}
+
+enum GameStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  PAUSED
+  ENDED
+}
+
+enum PlayerStatus {
+  OFFLINE
+  IDLE
+  READY
+  PLAYING
+  DISCONNECTED
+}
+
+model Room {
+  id         String     @id @default(uuid())
+  code       String     @unique
+  name       String
+  maxPlayers Int        @default(4)
+  status     RoomStatus @default(LOBBY)
+  hostId     String
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  players Player[]
+  games   Game[]
+}
+
+model Player {
+  id              String       @id @default(uuid())
+  socketId        String?
+  name            String
+  avatarUrl       String?
+  status          PlayerStatus @default(IDLE)
+  isHost          Boolean      @default(false)
+  health          Int          @default(100)
+  bloodSugar      Int          @default(100)
+  knowledgePoints Int          @default(0)
+  roomId          String?
+  room            Room?        @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+}
+
+model Game {
+  id                 String     @id @default(uuid())
+  roomId             String
+  room               Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  status             GameStatus @default(NOT_STARTED)
+  currentTurnPlayerId String?
+  turnNumber         Int        @default(1)
+  turnTimeLimit      Int        @default(30)
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  logs GameLog[]
+}
+
+model GameLog {
+  id        String   @id @default(uuid())
+  gameId    String
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  message   String
+  type      String   @default("INFO")
+  payload   Json?
+  createdAt DateTime @default(now())
+}

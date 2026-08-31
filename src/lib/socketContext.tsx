@@ -1,0 +1,477 @@
+'use client';
+
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { io, Socket } from 'socket.io-client';
+import { EngineGameState } from '@/types/game';
+
+interface SessionData {
+  roomCode: string;
+  playerId: string;
+  playerName: string;
+  isHost: boolean;
+}
+
+interface SocketContextType {
+  socket: Socket | null;
+  isConnected: boolean;
+  activeServerUrl: string | null;
+  customSocketUrl: string | null;
+  session: SessionData | null;
+  room: EngineGameState | null;
+  gameState: EngineGameState | null;
+  lastError: string | null;
+  setSession: (session: SessionData | null) => void;
+  setRoom: (room: EngineGameState | null) => void;
+  setCustomSocketUrl: (url: string) => void;
+  resetSocketUrl: () => void;
+  createRoom: (playerName: string) => Promise<{ success: boolean; error?: string; roomCode?: string }>;
+  joinRoom: (roomCode: string, playerName: string) => Promise<{ success: boolean; error?: string; roomCode?: string }>;
+  toggleReady: () => void;
+  setMaxRounds: (maxRounds: number) => void;
+  startGame: () => void;
+  playCard: (cardId: string, targetPlayerId?: string) => void;
+  discardCard: (cardId: string) => void;
+  submitKnowledgeAnswer: (questionId: string, selectedIndex: number) => void;
+  dismissKnowledgeQuiz: () => void;
+  sendGameAction: (actionType: 'DRAW' | 'NEXT_PHASE' | 'END_TURN') => void;
+  leaveRoom: () => void;
+}
+
+const SocketContext = createContext<SocketContextType>({
+  socket: null,
+  isConnected: false,
+  activeServerUrl: null,
+  customSocketUrl: null,
+  session: null,
+  room: null,
+  gameState: null,
+  lastError: null,
+  setSession: () => {},
+  setRoom: () => {},
+  setCustomSocketUrl: () => {},
+  resetSocketUrl: () => {},
+  createRoom: async () => ({ success: false }),
+  joinRoom: async () => ({ success: false }),
+  toggleReady: () => {},
+  setMaxRounds: () => {},
+  startGame: () => {},
+  playCard: () => {},
+  discardCard: () => {},
+  submitKnowledgeAnswer: () => {},
+  dismissKnowledgeQuiz: () => {},
+  sendGameAction: () => {},
+  leaveRoom: () => {},
+});
+
+const getStoredCustomSocketUrl = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem('diabetes_game_socket_url');
+  } catch (e) {
+    return null;
+  }
+};
+
+/**
+ * Dynamic Socket Server URLs Resolver
+ * Resolves user custom URL, process.env.NEXT_PUBLIC_SOCKET_URL, or host IP fallback
+ */
+function getSocketServerUrls(customUrl?: string | null): string[] {
+  if (typeof window === 'undefined') {
+    return [process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:3000', 'http://localhost:3001'];
+  }
+
+  const hostname = window.location.hostname;
+  const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+  const origin = window.location.origin;
+  const envUrl = process.env.NEXT_PUBLIC_SOCKET_URL;
+
+  const urls: string[] = [];
+
+  // 1. Custom URL set by user in localStorage / UI
+  if (customUrl && customUrl.trim().length > 0) {
+    urls.push(customUrl.trim().replace(/\/+$/, ''));
+  }
+
+  // 2. Same-origin URL (e.g. http://localhost:3000 or http://192.168.1.50:3000)
+  // Auto-connects instantly when running server.ts or unified deployment
+  if (origin && !urls.includes(origin)) {
+    urls.push(origin);
+  }
+
+  // 3. Dynamic host IP with port 3001 (e.g. http://localhost:3001 or http://192.168.1.50:3001)
+  // Auto-connects mobile / LAN devices when running npm run dev (dual port)
+  if (hostname) {
+    const port3001Url = `${protocol}//${hostname}:3001`;
+    if (!urls.includes(port3001Url)) {
+      urls.push(port3001Url);
+    }
+  }
+
+  // 4. NEXT_PUBLIC_SOCKET_URL if explicitly configured
+  if (envUrl && envUrl.trim().length > 0) {
+    const trimmedEnv = envUrl.trim().replace(/\/+$/, '');
+    if (!urls.includes(trimmedEnv)) {
+      urls.push(trimmedEnv);
+    }
+  }
+
+  // 5. Fallback defaults
+  if (!urls.includes('http://localhost:3001')) {
+    urls.push('http://localhost:3001');
+  }
+
+  return urls;
+}
+
+const getStoredSession = (): SessionData | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const sess = window.sessionStorage.getItem('diabetes_game_session');
+    if (sess) return JSON.parse(sess);
+    const localSess = window.localStorage.getItem('diabetes_game_session');
+    return localSess ? JSON.parse(localSess) : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+export function SocketProvider({ children }: { children: React.ReactNode }) {
+  const [isMounted, setIsMounted] = useState(false);
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const [isConnected, setIsConnected] = useState(false);
+  const [activeServerUrl, setActiveServerUrl] = useState<string | null>(null);
+  const [customSocketUrl, setCustomSocketUrlState] = useState<string | null>(getStoredCustomSocketUrl());
+  const [session, setSessionState] = useState<SessionData | null>(null);
+  const [gameState, setGameState] = useState<EngineGameState | null>(null);
+  const [lastError, setLastError] = useState<string | null>(null);
+
+  const setCustomSocketUrl = (newUrl: string) => {
+    const trimmed = newUrl.trim();
+    if (typeof window !== 'undefined') {
+      if (trimmed) {
+        window.localStorage.setItem('diabetes_game_socket_url', trimmed);
+      } else {
+        window.localStorage.removeItem('diabetes_game_socket_url');
+      }
+    }
+    setCustomSocketUrlState(trimmed || null);
+  };
+
+  const resetSocketUrl = () => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('diabetes_game_socket_url');
+    }
+    setCustomSocketUrlState(null);
+  };
+
+  useEffect(() => {
+    setIsMounted(true);
+    if (typeof window === 'undefined') return;
+
+    const storedSess = getStoredSession();
+    if (storedSess) {
+      setSessionState(storedSess);
+    }
+
+    const serverUrls = getSocketServerUrls(customSocketUrl);
+    let currentUrlIndex = 0;
+    let socketInstance: Socket | null = null;
+
+    const connectToUrl = (url: string) => {
+      console.log('[Socket Engine] Connecting to server URL:', url);
+      setActiveServerUrl(url);
+
+      const instance = io(url, {
+        transports: ['websocket', 'polling'],
+        autoConnect: true,
+        reconnection: true,
+        reconnectionAttempts: 10,
+        reconnectionDelay: 500,
+        timeout: 2000,
+      });
+
+      instance.on('connect', () => {
+        console.log('[Client Engine] Connected to Socket.IO server:', instance.id, 'at', url);
+        setIsConnected(true);
+        setActiveServerUrl(url);
+        setSocket(instance);
+
+        const sess = getStoredSession();
+        if (sess && sess.roomCode && sess.playerId) {
+          instance.emit(
+            'player:reconnect',
+            { roomCode: sess.roomCode, playerId: sess.playerId },
+            (res: { success: boolean; game?: EngineGameState }) => {
+              if (res.success && res.game) {
+                setGameState(res.game);
+              }
+            }
+          );
+        }
+      });
+
+      instance.on('disconnect', () => {
+        console.warn('[Client Engine] Disconnected from Socket.IO server');
+        setIsConnected(false);
+      });
+
+      instance.on('connect_error', (err) => {
+        console.warn(`[Client Engine] Connection error to ${url}:`, err.message);
+        setIsConnected(false);
+
+        // Auto-switch to fallback URL if primary fails
+        if (currentUrlIndex < serverUrls.length - 1) {
+          currentUrlIndex++;
+          console.log('[Socket Engine] Attempting fallback URL:', serverUrls[currentUrlIndex]);
+          instance.disconnect();
+          socketInstance = connectToUrl(serverUrls[currentUrlIndex]);
+          setSocket(socketInstance);
+        }
+      });
+
+      instance.on('game:state', (updatedState: EngineGameState) => {
+        console.log('[Client Engine] game:state updated:', updatedState);
+        setGameState(updatedState);
+        setLastError(null);
+      });
+
+      instance.on('room-updated', (updatedRoom: EngineGameState) => {
+        setGameState(updatedRoom);
+        setLastError(null);
+      });
+
+      instance.on('game:error', ({ message }: { message: string }) => {
+        console.warn('[Client Engine] game:error:', message);
+        setLastError(message);
+      });
+
+      return instance;
+    };
+
+    socketInstance = connectToUrl(serverUrls[0]);
+    setSocket(socketInstance);
+
+    return () => {
+      if (socketInstance) {
+        socketInstance.disconnect();
+      }
+    };
+  }, [customSocketUrl]);
+
+  const setSession = (newSession: SessionData | null) => {
+    setSessionState(newSession);
+    if (typeof window !== 'undefined') {
+      if (newSession) {
+        window.sessionStorage.setItem('diabetes_game_session', JSON.stringify(newSession));
+        window.localStorage.setItem('diabetes_game_session', JSON.stringify(newSession));
+      } else {
+        window.sessionStorage.removeItem('diabetes_game_session');
+        window.localStorage.removeItem('diabetes_game_session');
+      }
+    }
+  };
+
+  /**
+   * Helper to ensure active socket connection before sending room actions.
+   * If socket is disconnected, attempts reconnection and waits up to 2 seconds.
+   */
+  const ensureConnected = async (sock: Socket | null): Promise<boolean> => {
+    if (!sock) return false;
+    if (sock.connected) return true;
+
+    sock.connect();
+
+    return new Promise((resolve) => {
+      let attempts = 0;
+      const interval = setInterval(() => {
+        attempts++;
+        if (sock.connected) {
+          clearInterval(interval);
+          resolve(true);
+        } else if (attempts >= 10) { // 2 seconds timeout (10 * 200ms)
+          clearInterval(interval);
+          resolve(false);
+        }
+      }, 200);
+    });
+  };
+
+  const createRoom = async (playerName: string): Promise<{ success: boolean; error?: string; roomCode?: string }> => {
+    const isReady = await ensureConnected(socket);
+    if (!socket || !isReady) {
+      return {
+        success: false,
+        error: 'ยังไม่ได้เชื่อมต่อกับ Socket Server (กรุณาตั้งค่า Server URL หรือเปิดใช้งาน Server)',
+      };
+    }
+
+    return new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        resolve({ success: false, error: 'หมดเวลาการเชื่อมต่อ (Socket Server ไม่ตอบสนอง)' });
+      }, 5000);
+
+      socket.emit('room:create', { playerName }, (res: any) => {
+        clearTimeout(timeout);
+        if (res && res.success && res.roomCode && res.player) {
+          setSession({
+            roomCode: res.roomCode,
+            playerId: res.player.id,
+            playerName: res.player.name,
+            isHost: true,
+          });
+          setGameState(res.game || res.room);
+          resolve({ success: true, roomCode: res.roomCode });
+        } else {
+          resolve({ success: false, error: res?.error || 'ไม่สามารถสร้างห้องได้' });
+        }
+      });
+    });
+  };
+
+  const joinRoom = async (roomCode: string, playerName: string): Promise<{ success: boolean; error?: string; roomCode?: string }> => {
+    const isReady = await ensureConnected(socket);
+    if (!socket || !isReady) {
+      return {
+        success: false,
+        error: 'ยังไม่ได้เชื่อมต่อกับ Socket Server (กรุณาตั้งค่า Server URL หรือเปิดใช้งาน Server)',
+      };
+    }
+
+    return new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        resolve({ success: false, error: 'หมดเวลาการเชื่อมต่อ (Socket Server ไม่ตอบสนอง)' });
+      }, 5000);
+
+      socket.emit('room:join', { roomCode, playerName }, (res: any) => {
+        clearTimeout(timeout);
+        if (res && res.success && res.roomCode && res.player) {
+          setSession({
+            roomCode: res.roomCode,
+            playerId: res.player.id,
+            playerName: res.player.name,
+            isHost: false,
+          });
+          setGameState(res.game || res.room);
+          resolve({ success: true, roomCode: res.roomCode });
+        } else {
+          resolve({ success: false, error: res?.error || 'ไม่สามารถเข้าร่วมห้องได้' });
+        }
+      });
+    });
+  };
+
+  const toggleReady = () => {
+    if (!socket || !session?.roomCode || !session?.playerId) return;
+    socket.emit('player:ready', { roomCode: session.roomCode, playerId: session.playerId });
+  };
+
+  const setMaxRounds = (maxRounds: number) => {
+    if (!socket || !session?.roomCode || !session?.playerId) return;
+    setLastError(null);
+    socket.emit('room:set-max-rounds', { roomCode: session.roomCode, hostPlayerId: session.playerId, maxRounds });
+  };
+
+  const startGame = () => {
+    if (!socket || !session?.roomCode || !session?.playerId) return;
+    setLastError(null);
+    socket.emit('game:start', { roomCode: session.roomCode, hostPlayerId: session.playerId }, (res: any) => {
+      if (res && !res.success && res.error) {
+        setLastError(res.error);
+      }
+    });
+  };
+
+  const playCard = (cardId: string, targetPlayerId?: string) => {
+    if (!socket || !session?.roomCode || !session?.playerId) return;
+    setLastError(null);
+    socket.emit('game:play-card', {
+      roomCode: session.roomCode,
+      playerId: session.playerId,
+      cardId,
+      targetPlayerId,
+    });
+  };
+
+  const discardCard = (cardId: string) => {
+    if (!socket || !session?.roomCode || !session?.playerId) return;
+    setLastError(null);
+    socket.emit('game:discard-card', {
+      roomCode: session.roomCode,
+      playerId: session.playerId,
+      cardId,
+    });
+  };
+
+  const submitKnowledgeAnswer = (questionId: string, selectedIndex: number) => {
+    if (!socket || !session?.roomCode || !session?.playerId) return;
+    setLastError(null);
+    socket.emit('knowledge:submit-answer', {
+      roomCode: session.roomCode,
+      playerId: session.playerId,
+      questionId,
+      selectedIndex,
+    });
+  };
+
+  const dismissKnowledgeQuiz = () => {
+    if (!socket || !session?.roomCode || !session?.playerId) return;
+    socket.emit('knowledge:dismiss-quiz', {
+      roomCode: session.roomCode,
+      playerId: session.playerId,
+    });
+  };
+
+  const sendGameAction = (actionType: 'DRAW' | 'NEXT_PHASE' | 'END_TURN') => {
+    if (!socket || !session?.roomCode || !session?.playerId) return;
+    setLastError(null);
+    socket.emit('game:action', { roomCode: session.roomCode, playerId: session.playerId, actionType });
+  };
+
+  const leaveRoom = () => {
+    if (socket) {
+      socket.emit('room:leave');
+    }
+    setSession(null);
+    setGameState(null);
+  };
+
+  if (!isMounted) {
+    return <>{children}</>;
+  }
+
+  return (
+    <SocketContext.Provider
+      value={{
+        socket,
+        isConnected,
+        activeServerUrl,
+        customSocketUrl,
+        session,
+        room: gameState,
+        gameState,
+        lastError,
+        setSession,
+        setRoom: setGameState,
+        setCustomSocketUrl,
+        resetSocketUrl,
+        createRoom,
+        joinRoom,
+        toggleReady,
+        setMaxRounds,
+        startGame,
+        playCard,
+        discardCard,
+        submitKnowledgeAnswer,
+        dismissKnowledgeQuiz,
+        sendGameAction,
+        leaveRoom,
+      }}
+    >
+      {children}
+    </SocketContext.Provider>
+  );
+}
+
+export const useSocket = () => useContext(SocketContext);
+export default SocketProvider;
