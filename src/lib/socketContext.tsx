@@ -67,6 +67,11 @@ const getStoredCustomSocketUrl = (): string | null => {
   if (typeof window === 'undefined') return null;
   try {
     const stored = window.localStorage.getItem('diabetes_game_socket_url');
+    // Auto purge stale frontend URLs (netlify.app / vercel.app) that were saved as socket server URLs
+    if (stored && (stored.includes('netlify.app') || stored.includes('vercel.app'))) {
+      window.localStorage.removeItem('diabetes_game_socket_url');
+      return null;
+    }
     // If accessing via HTTPS (tunnel / cloud), clear and ignore stale HTTP localhost URLs to avoid mixed content errors
     if (stored && window.location.protocol === 'https:' && stored.startsWith('http:')) {
       window.localStorage.removeItem('diabetes_game_socket_url');
@@ -96,10 +101,17 @@ function getSocketServerUrls(customUrl?: string | null): string[] {
 
   const urls: string[] = [];
 
-  // 1. Custom URL set by user (only use if not mixed content)
+  // 1. Custom URL set by user (only use if valid backend URL and not frontend Netlify/Vercel URL)
   if (customUrl && customUrl.trim().length > 0) {
     const trimmed = customUrl.trim().replace(/\/+$/, '');
-    if (protocol === 'https:' && trimmed.startsWith('http:')) {
+    const isFrontendUrl = trimmed.includes('netlify.app') || trimmed.includes('vercel.app');
+
+    if (isFrontendUrl) {
+      console.warn('[Socket Engine] Ignoring frontend URL configured as socket server URL.');
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem('diabetes_game_socket_url');
+      }
+    } else if (protocol === 'https:' && trimmed.startsWith('http:')) {
       console.warn('[Socket Engine] Ignoring HTTP custom socket URL on HTTPS page to avoid mixed content error.');
     } else {
       urls.push(trimmed);

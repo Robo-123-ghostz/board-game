@@ -18,13 +18,15 @@ export function ServerSettingsModal({
 }: ServerSettingsModalProps) {
   const { isConnected, activeServerUrl, customSocketUrl, setCustomSocketUrl, resetSocketUrl } = useSocket();
   const [internalIsOpen, setInternalIsOpen] = useState(false);
-  const [inputUrl, setInputUrl] = useState(customSocketUrl || '');
+  const cleanCustomUrl = customSocketUrl && !customSocketUrl.includes('netlify.app') && !customSocketUrl.includes('vercel.app') ? customSocketUrl : '';
+  const [inputUrl, setInputUrl] = useState(cleanCustomUrl);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   const isModalOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
 
   const handleOpen = () => {
-    setInputUrl(customSocketUrl || activeServerUrl || '');
+    const cleanUrl = customSocketUrl && !customSocketUrl.includes('netlify.app') && !customSocketUrl.includes('vercel.app') ? customSocketUrl : (activeServerUrl || '');
+    setInputUrl(cleanUrl);
     setSaveSuccess(false);
     if (externalIsOpen === undefined) {
       setInternalIsOpen(true);
