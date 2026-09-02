@@ -111,7 +111,7 @@ export default function RoomPage() {
   // Current player info with 0ms optimistic updates
   const currentPlayer = gameState?.players?.find((p) => p.id === session?.playerId);
   const isHost = currentPlayer?.isHost || session?.isHost || false;
-  const isMyTurn = gameState?.currentPlayerId === session?.playerId && !optimisticTurnEnded;
+  const isMyTurn = gameState?.currentPlayerId === session?.playerId;
   const hasDrawn = isMyTurn && (gameState?.hasDrawn === true || gameState?.turnPhase !== 'DRAW' || optimisticDrawn);
   const hasPlayedCard = isMyTurn && (gameState?.hasPlayedCard === true || optimisticPlayed);
   const canDraw = isMyTurn && !hasDrawn && !isDrawing;
@@ -279,6 +279,7 @@ export default function RoomPage() {
     setOptimisticDrawn(true); // Instant 0ms!
     setErrorMessage('');
     soundManager.play('card_draw');
+    setTimeout(() => setIsDrawing(false), 500); // Safety auto-clear
     sendGameAction('DRAW')
       .then((res) => {
         if (!res.success && res.error) {
@@ -299,18 +300,16 @@ export default function RoomPage() {
   const handleEndTurn = () => {
     if (isEndingTurn || !canEndTurn) return;
     setIsEndingTurn(true);
-    setOptimisticTurnEnded(true); // Instant 0ms!
     setErrorMessage('');
     soundManager.play('card_discard');
+    setTimeout(() => setIsEndingTurn(false), 500); // Safety auto-clear
     sendGameAction('END_TURN')
       .then((res) => {
         if (!res.success && res.error) {
-          setOptimisticTurnEnded(false);
           setErrorMessage(res.error);
         }
       })
       .catch(() => {
-        setOptimisticTurnEnded(false);
         setErrorMessage('เกิดข้อผิดพลาดในการจบเทิร์น');
       })
       .finally(() => {

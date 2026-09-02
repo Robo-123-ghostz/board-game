@@ -340,10 +340,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    if (typeof window !== 'undefined' && playerName.trim()) {
-      window.localStorage.setItem('diabetes_last_player_name', playerName.trim());
-    }
-
     return new Promise((resolve) => {
       const timeout = setTimeout(() => {
         resolve({ success: false, error: 'หมดเวลาการเชื่อมต่อ (Socket Server ไม่ตอบสนอง)' });
@@ -374,10 +370,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         success: false,
         error: 'ยังไม่ได้เชื่อมต่อกับ Socket Server (กรุณาตั้งค่า Server URL หรือเปิดใช้งาน Server)',
       };
-    }
-
-    if (typeof window !== 'undefined' && playerName.trim()) {
-      window.localStorage.setItem('diabetes_last_player_name', playerName.trim());
     }
 
     return new Promise((resolve) => {

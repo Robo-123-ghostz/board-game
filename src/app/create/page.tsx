@@ -20,9 +20,10 @@ export default function CreateRoomPage() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   React.useEffect(() => {
+    // Always start fresh without old saved names
+    setPlayerName('');
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('diabetes_last_player_name');
-      if (saved) setPlayerName(saved);
+      localStorage.removeItem('diabetes_last_player_name');
     }
   }, []);
 

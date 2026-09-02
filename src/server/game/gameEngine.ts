@@ -1337,8 +1337,8 @@ class ServerGameEngine {
     if (!bot || !bot.isBot) return;
 
     try {
-      // Step 1: Normal thoughtful pause before drawing card (600ms)
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      // Step 1: Brief natural pause before drawing card (300ms)
+      await new Promise((resolve) => setTimeout(resolve, 300));
 
       const gameCheck1 = this.games.get(code);
       if (!gameCheck1 || gameCheck1.status !== 'PLAYING' || gameCheck1.currentPlayerId !== botPlayerId) return;
@@ -1351,8 +1351,8 @@ class ServerGameEngine {
         }
       }
 
-      // Step 3: Normal thoughtful decision delay looking at hand cards before playing (800ms)
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      // Step 3: Brief thoughtful decision delay looking at hand cards before playing (400ms)
+      await new Promise((resolve) => setTimeout(resolve, 400));
 
       const gameCheck2 = this.games.get(code);
       if (!gameCheck2 || gameCheck2.status !== 'PLAYING' || gameCheck2.currentPlayerId !== botPlayerId) return;
@@ -1390,10 +1390,10 @@ class ServerGameEngine {
         }
       }
 
-      // If Quiz is triggered for the bot, answer it smoothly after 700ms
+      // If Quiz is triggered for the bot, answer it smoothly after 350ms
       const gameCheckQuiz = this.games.get(code);
       if (gameCheckQuiz && gameCheckQuiz.activeQuiz && gameCheckQuiz.activeQuiz.playerId === botPlayerId) {
-        await new Promise((resolve) => setTimeout(resolve, 700));
+        await new Promise((resolve) => setTimeout(resolve, 350));
 
         const q = gameCheckQuiz.activeQuiz;
         // 80% accuracy for bot knowledge
@@ -1407,16 +1407,16 @@ class ServerGameEngine {
           broadcastFn(ansResult.game);
         }
 
-        // Wait 400ms then dismiss quiz modal
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        // Wait 250ms then dismiss quiz modal
+        await new Promise((resolve) => setTimeout(resolve, 250));
         const dismissResult = this.dismissActiveQuiz(code, botPlayerId);
         if (dismissResult.success && dismissResult.game) {
           broadcastFn(dismissResult.game);
         }
       }
 
-      // Step 5: Normal pause before ending turn (500ms)
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Step 5: Brief pause before ending turn (300ms)
+      await new Promise((resolve) => setTimeout(resolve, 300));
 
       const gameCheck3 = this.games.get(code);
       if (!gameCheck3 || gameCheck3.status !== 'PLAYING' || gameCheck3.currentPlayerId !== botPlayerId) return;
