@@ -26,7 +26,7 @@ export function initializeSocketServer(httpServer: HttpServer) {
     path: '/socket.io/',
     pingInterval: 10000,
     pingTimeout: 25000,
-    transports: ['polling', 'websocket'],
+    transports: ['websocket', 'polling'],
   });
 
   io.on('connection', (socket: Socket) => {

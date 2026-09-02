@@ -30,11 +30,11 @@ interface SocketContextType {
   setMaxRounds: (maxRounds: number) => void;
   addBot: (explicitRoomCode?: string) => void;
   startGame: () => void;
-  playCard: (cardId: string, targetPlayerId?: string) => void;
+  playCard: (cardId: string, targetPlayerId?: string) => Promise<{ success: boolean; error?: string; game?: EngineGameState }>;
   discardCard: (cardId: string) => void;
   submitKnowledgeAnswer: (questionId: string, selectedIndex: number) => void;
   dismissKnowledgeQuiz: () => void;
-  sendGameAction: (actionType: 'DRAW' | 'NEXT_PHASE' | 'END_TURN') => void;
+  sendGameAction: (actionType: 'DRAW' | 'NEXT_PHASE' | 'END_TURN') => Promise<{ success: boolean; error?: string; game?: EngineGameState }>;
   leaveRoom: () => void;
   reconnect: () => void;
 }
@@ -58,11 +58,11 @@ const SocketContext = createContext<SocketContextType>({
   setMaxRounds: () => {},
   addBot: () => {},
   startGame: () => {},
-  playCard: () => {},
+  playCard: async () => ({ success: false }),
   discardCard: () => {},
   submitKnowledgeAnswer: () => {},
   dismissKnowledgeQuiz: () => {},
-  sendGameAction: () => {},
+  sendGameAction: async () => ({ success: false }),
   leaveRoom: () => {},
   reconnect: () => {},
 });
@@ -210,7 +210,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
       const isLocal = url.includes('localhost') || url.includes('127.0.0.1');
       const instance = io(url, {
-        transports: isLocal ? ['websocket', 'polling'] : ['polling', 'websocket'],
+        transports: ['websocket', 'polling'],
         autoConnect: true,
         reconnection: true,
         reconnectionAttempts: Infinity,
@@ -468,14 +468,29 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const playCard = (cardId: string, targetPlayerId?: string) => {
-    if (!socket || !session?.roomCode || !session?.playerId) return;
+  const playCard = (cardId: string, targetPlayerId?: string): Promise<{ success: boolean; error?: string; game?: EngineGameState }> => {
+    if (!socket || !session?.roomCode || !session?.playerId) return Promise.resolve({ success: false, error: 'ยังไม่ได้เชื่อมต่อ' });
     setLastError(null);
-    socket.emit('game:play-card', {
-      roomCode: session.roomCode,
-      playerId: session.playerId,
-      cardId,
-      targetPlayerId,
+    return new Promise((resolve) => {
+      socket.emit(
+        'game:play-card',
+        {
+          roomCode: session.roomCode,
+          playerId: session.playerId,
+          cardId,
+          targetPlayerId,
+        },
+        (res: any) => {
+          if (res && res.success && res.game) {
+            setGameState(res.game);
+            resolve({ success: true, game: res.game });
+          } else {
+            const err = res?.error || 'ไม่สามารถลงการ์ดได้';
+            setLastError(err);
+            resolve({ success: false, error: err });
+          }
+        }
+      );
     });
   };
 
@@ -508,10 +523,25 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const sendGameAction = (actionType: 'DRAW' | 'NEXT_PHASE' | 'END_TURN') => {
-    if (!socket || !session?.roomCode || !session?.playerId) return;
+  const sendGameAction = (actionType: 'DRAW' | 'NEXT_PHASE' | 'END_TURN'): Promise<{ success: boolean; error?: string; game?: EngineGameState }> => {
+    if (!socket || !session?.roomCode || !session?.playerId) return Promise.resolve({ success: false, error: 'ยังไม่ได้เชื่อมต่อ' });
     setLastError(null);
-    socket.emit('game:action', { roomCode: session.roomCode, playerId: session.playerId, actionType });
+    return new Promise((resolve) => {
+      socket.emit(
+        'game:action',
+        { roomCode: session.roomCode, playerId: session.playerId, actionType },
+        (res: any) => {
+          if (res && res.success && res.game) {
+            setGameState(res.game);
+            resolve({ success: true, game: res.game });
+          } else {
+            const err = res?.error || 'ไม่สามารถดำเนินการได้';
+            setLastError(err);
+            resolve({ success: false, error: err });
+          }
+        }
+      );
+    });
   };
 
   const leaveRoom = () => {
