@@ -208,13 +208,14 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       console.log('[Socket Engine] Connecting to server URL:', url);
       setActiveServerUrl(url);
 
+      const isLocal = url.includes('localhost') || url.includes('127.0.0.1');
       const instance = io(url, {
-        transports: ['polling', 'websocket'],
+        transports: isLocal ? ['websocket', 'polling'] : ['polling', 'websocket'],
         autoConnect: true,
         reconnection: true,
         reconnectionAttempts: Infinity,
-        reconnectionDelay: 1000,
-        reconnectionDelayMax: 5000,
+        reconnectionDelay: 500,
+        reconnectionDelayMax: 3000,
         timeout: 20000,
       });
 
@@ -310,20 +311,23 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     if (!sock) return false;
     if (sock.connected) return true;
 
-    sock.connect();
-
     return new Promise((resolve) => {
-      let attempts = 0;
-      const interval = setInterval(() => {
-        attempts++;
-        if (sock.connected) {
-          clearInterval(interval);
-          resolve(true);
-        } else if (attempts >= 10) { // 2 seconds timeout (10 * 200ms)
-          clearInterval(interval);
-          resolve(false);
-        }
-      }, 200);
+      const handleConnect = () => {
+        cleanup();
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        resolve(sock.connected);
+      }, 2500);
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        sock.off('connect', handleConnect);
+      };
+
+      sock.once('connect', handleConnect);
+      sock.connect();
     });
   };
 
@@ -334,6 +338,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         success: false,
         error: 'ยังไม่ได้เชื่อมต่อกับ Socket Server (กรุณาตั้งค่า Server URL หรือเปิดใช้งาน Server)',
       };
+    }
+
+    if (typeof window !== 'undefined' && playerName.trim()) {
+      window.localStorage.setItem('diabetes_last_player_name', playerName.trim());
     }
 
     return new Promise((resolve) => {
@@ -366,6 +374,10 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         success: false,
         error: 'ยังไม่ได้เชื่อมต่อกับ Socket Server (กรุณาตั้งค่า Server URL หรือเปิดใช้งาน Server)',
       };
+    }
+
+    if (typeof window !== 'undefined' && playerName.trim()) {
+      window.localStorage.setItem('diabetes_last_player_name', playerName.trim());
     }
 
     return new Promise((resolve) => {

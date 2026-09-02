@@ -19,6 +19,13 @@ export default function CreateRoomPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  React.useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('diabetes_last_player_name');
+      if (saved) setPlayerName(saved);
+    }
+  }, []);
+
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');

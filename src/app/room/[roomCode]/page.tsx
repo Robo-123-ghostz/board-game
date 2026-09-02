@@ -72,6 +72,7 @@ export default function RoomPage() {
   } = useSocket();
 
   const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [kickedModal, setKickedModal] = useState(false);
   const [closedModal, setClosedModal] = useState(false);
@@ -204,6 +205,25 @@ export default function RoomPage() {
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  // Copy Room Code Only Handler
+  const handleCopyRoomCode = async (e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (!roomCode) return;
+    try {
+      await navigator.clipboard.writeText(roomCode);
+    } catch {
+      const el = document.createElement('textarea');
+      el.value = roomCode;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+    }
+    setCopiedCode(true);
+    soundManager.play('card_draw');
+    setTimeout(() => setCopiedCode(false), 2000);
   };
 
   // Kick Player
@@ -545,31 +565,66 @@ export default function RoomPage() {
               </div>
 
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 bg-[#090d26] rounded-2xl border border-indigo-900/80">
-                <div className="text-center sm:text-left space-y-0.5">
-                  <div className="text-[10px] text-slate-400 font-medium">รหัสห้องสำหรับเข้าร่วม</div>
-                  <div className="text-2xl font-mono font-black text-cyan-300 tracking-wider drop-shadow-sm">
-                    {roomCode}
+                <div 
+                  onClick={() => handleCopyRoomCode()}
+                  title="คลิกเพื่อคัดลอกรหัสห้อง"
+                  className="cursor-pointer group text-center sm:text-left space-y-0.5 px-3 py-1.5 rounded-xl hover:bg-indigo-950/80 transition-all border border-transparent hover:border-cyan-500/40"
+                >
+                  <div className="text-[10px] text-slate-400 font-medium flex items-center justify-center sm:justify-start gap-1">
+                    <span>รหัสห้องสำหรับเข้าร่วม</span>
+                    <span className="text-cyan-400/80 text-[9px] group-hover:text-cyan-300">(คลิกเพื่อคัดลอก)</span>
+                  </div>
+                  <div className="text-2xl font-mono font-black text-cyan-300 tracking-wider drop-shadow-sm flex items-center justify-center sm:justify-start gap-2">
+                    <span>{roomCode}</span>
+                    {copiedCode ? (
+                      <Check className="w-4 h-4 text-emerald-400 inline animate-bounce" />
+                    ) : (
+                      <Copy className="w-4 h-4 text-slate-400 group-hover:text-cyan-300 transition-colors inline" />
+                    )}
                   </div>
                 </div>
 
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={handleShareRoom}
-                  className="w-full sm:w-auto gap-2 py-2.5 px-4 text-xs font-black bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-md shadow-teal-500/30"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-4 h-4 text-slate-950" />
-                      <span>คัดลอกลิงก์แล้ว!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Share2 className="w-4 h-4" />
-                      <span>แชร์ / คัดลอกลิงก์เชิญเพื่อน</span>
-                    </>
-                  )}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  {/* ปุ่มคัดลอกเฉพาะรหัสห้อง */}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => handleCopyRoomCode()}
+                    className="flex-1 sm:flex-initial gap-1.5 py-2.5 px-3.5 text-xs font-black bg-indigo-900/90 hover:bg-indigo-800 text-cyan-200 border border-cyan-500/40 shadow-sm"
+                  >
+                    {copiedCode ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-400" />
+                        <span>คัดลอกรหัสแล้ว!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4 text-cyan-300" />
+                        <span>คัดลอกรหัสห้อง</span>
+                      </>
+                    )}
+                  </Button>
+
+                  {/* ปุ่มแชร์ / คัดลอกลิงก์ */}
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={handleShareRoom}
+                    className="flex-1 sm:flex-initial gap-1.5 py-2.5 px-3.5 text-xs font-black bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-md shadow-teal-500/30"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-4 h-4 text-slate-950" />
+                        <span>คัดลอกลิงก์แล้ว!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Share2 className="w-4 h-4" />
+                        <span>แชร์ลิงก์</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
 
               <div className="text-[11px] text-slate-300 bg-indigo-950/40 p-2.5 rounded-xl border border-indigo-900/60 space-y-1">

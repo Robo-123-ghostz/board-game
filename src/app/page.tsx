@@ -341,7 +341,7 @@ export default function HomePage() {
             {/* Action Cards (9 Cols) */}
             <div className="lg:col-span-9 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* 1. Create Room Button */}
-              <Link href="/create" className="block group">
+              <Link href="/create" prefetch={true} className="block group">
                 <div className="relative overflow-hidden rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-[#171b4a] to-[#12163b] border border-indigo-500/30 hover:border-indigo-400/80 shadow-lg shadow-indigo-950/50 hover:shadow-indigo-500/20 transition-all flex items-center justify-between gap-4 group-hover:-translate-y-1 cursor-pointer">
                   <div className="flex items-center gap-4">
                     {/* Illustrated 3D Purple Dice Icon */}
@@ -367,7 +367,7 @@ export default function HomePage() {
               </Link>
 
               {/* 2. Join Room Button */}
-              <Link href="/join" className="block group">
+              <Link href="/join" prefetch={true} className="block group">
                 <div className="relative overflow-hidden rounded-3xl p-5 sm:p-6 bg-gradient-to-r from-[#171b4a] to-[#12163b] border border-indigo-500/30 hover:border-indigo-400/80 shadow-lg shadow-indigo-950/50 hover:shadow-indigo-500/20 transition-all flex items-center justify-between gap-4 group-hover:-translate-y-1 cursor-pointer">
                   <div className="flex items-center gap-4">
                     {/* Illustrated Room Game Icon */}

@@ -22,6 +22,9 @@ export default function JoinRoomPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('diabetes_last_player_name');
+      if (saved) setPlayerName(saved);
+
       const searchParams = new URLSearchParams(window.location.search);
       const codeParam = searchParams.get('code') || searchParams.get('roomCode');
       if (codeParam) {

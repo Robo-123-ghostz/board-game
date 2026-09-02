@@ -2,6 +2,21 @@ import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { serverGameEngine } from '../game/gameEngine';
 
+// Global error handling to ensure server never crashes from unhandled DB/Socket errors
+if (!global.__hasGlobalErrorHandlers) {
+  global.__hasGlobalErrorHandlers = true;
+  process.on('unhandledRejection', (reason) => {
+    console.warn('[Global Safe Handler] Prevented crash on Unhandled Rejection:', reason);
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('[Global Safe Handler] Prevented crash on Uncaught Exception:', err);
+  });
+}
+
+declare global {
+  var __hasGlobalErrorHandlers: boolean | undefined;
+}
+
 export function initializeSocketServer(httpServer: HttpServer) {
   const io = new SocketIOServer(httpServer, {
     cors: {
@@ -9,6 +24,9 @@ export function initializeSocketServer(httpServer: HttpServer) {
       methods: ['GET', 'POST'],
     },
     path: '/socket.io/',
+    pingInterval: 10000,
+    pingTimeout: 25000,
+    transports: ['polling', 'websocket'],
   });
 
   io.on('connection', (socket: Socket) => {

@@ -75,33 +75,32 @@ class ServerGameEngine {
     this.games.set(roomCode, newGame);
     this.socketToPlayer.set(socketId, { roomCode, playerId });
 
-    // Persist to MySQL via Prisma
-    try {
-      await prisma.room.create({
-        data: {
-          code: roomCode,
-          name: `ห้องของ ${hostName.trim()}`,
-          hostId: playerId,
-          maxPlayers: 6,
-          playerCount: 1,
-          status: 'LOBBY',
-          players: {
-            create: {
-              id: playerId,
-              socketId,
-              name: hostName.trim(),
-              status: 'READY',
-              health: 100,
-              bloodSugar: 100,
-              knowledgePoints: 0,
-            },
+    // Persist to MySQL via Prisma (Background, non-blocking for instant response)
+    prisma.room.create({
+      data: {
+        code: roomCode,
+        name: `ห้องของ ${hostName.trim()}`,
+        hostId: playerId,
+        maxPlayers: 6,
+        playerCount: 1,
+        status: 'LOBBY',
+        players: {
+          create: {
+            id: playerId,
+            socketId,
+            name: hostName.trim(),
+            status: 'READY',
+            health: 100,
+            bloodSugar: 100,
+            knowledgePoints: 0,
           },
         },
-      });
+      },
+    }).then(() => {
       console.log(`[Prisma DB] Successfully inserted Room ${roomCode} and Host ${hostName.trim()} into MySQL!`);
-    } catch (dbErr) {
-      console.error('[Prisma DB Error] Failed to insert room into MySQL:', dbErr);
-    }
+    }).catch((dbErr) => {
+      console.warn('[Prisma DB Non-Fatal] Failed to insert room into MySQL:', dbErr?.message || dbErr);
+    });
 
     return { game: newGame, player: hostPlayer };
   }
@@ -200,11 +199,10 @@ class ServerGameEngine {
 
     this.socketToPlayer.set(socketId, { roomCode: code, playerId });
 
-    // Persist player to MySQL via Prisma
-    try {
-      const dbRoom = await prisma.room.findUnique({ where: { code } });
+    // Persist player to MySQL via Prisma (Background, non-blocking for instant response)
+    prisma.room.findUnique({ where: { code } }).then((dbRoom) => {
       if (dbRoom) {
-        await prisma.player.create({
+        prisma.player.create({
           data: {
             id: playerId,
             socketId,
@@ -215,16 +213,16 @@ class ServerGameEngine {
             knowledgePoints: 0,
             roomId: dbRoom.id,
           },
-        });
-        await prisma.room.update({
-          where: { id: dbRoom.id },
-          data: { playerCount: game.players.length },
-        });
-        console.log(`[Prisma DB] Successfully inserted Player ${cleanName} into Room ${code} (Total: ${game.players.length}) in MySQL!`);
+        }).then(() => {
+          prisma.room.update({
+            where: { id: dbRoom.id },
+            data: { playerCount: game.players.length },
+          }).catch(() => {});
+        }).catch(() => {});
       }
-    } catch (dbErr) {
-      console.error('[Prisma DB Error] Failed to insert player into MySQL:', dbErr);
-    }
+    }).catch((dbErr) => {
+      console.warn('[Prisma DB Non-Fatal] Failed to insert player into MySQL:', dbErr?.message || dbErr);
+    });
 
     return { success: true, game, player: newPlayer };
   }
@@ -380,15 +378,14 @@ class ServerGameEngine {
     });
     game.updatedAt = new Date().toISOString();
 
-    // Persist Game start to MySQL via Prisma
-    try {
-      const dbRoom = await prisma.room.findUnique({ where: { code } });
+    // Persist Game start to MySQL via Prisma (Background, non-blocking for instant response)
+    prisma.room.findUnique({ where: { code } }).then((dbRoom) => {
       if (dbRoom) {
-        await prisma.room.update({
+        prisma.room.update({
           where: { id: dbRoom.id },
           data: { status: 'PLAYING', playerCount: game.players.length },
-        });
-        await prisma.game.create({
+        }).catch(() => {});
+        prisma.game.create({
           data: {
             roomId: dbRoom.id,
             status: 'IN_PROGRESS',
@@ -401,12 +398,13 @@ class ServerGameEngine {
               },
             },
           },
-        });
-        console.log(`[Prisma DB] Successfully inserted Game record to MySQL for Room ${code}!`);
+        }).then(() => {
+          console.log(`[Prisma DB] Successfully inserted Game record to MySQL for Room ${code}!`);
+        }).catch(() => {});
       }
-    } catch (dbErr) {
-      console.error('[Prisma DB Error] Failed to insert Game into MySQL:', dbErr);
-    }
+    }).catch((dbErr) => {
+      console.warn('[Prisma DB Non-Fatal] Failed to insert Game into MySQL:', dbErr?.message || dbErr);
+    });
 
     return { success: true, game };
   }
@@ -625,30 +623,35 @@ class ServerGameEngine {
     game.turnPhase = 'DISCARD';
     game.updatedAt = new Date().toISOString();
 
-    // Persist player score and log to MySQL via Prisma
+    // Persist player score and log to MySQL via Prisma (Non-fatal, safe catch)
     try {
       prisma.player.update({
         where: { id: player.id },
         data: { bloodSugar: player.score },
       }).catch(() => {});
 
-      prisma.room.findUnique({ where: { code } }).then((dbRoom) => {
-        if (dbRoom) {
-          prisma.game.findFirst({ where: { roomId: dbRoom.id }, orderBy: { createdAt: 'desc' } }).then((dbGame) => {
-            if (dbGame) {
-              prisma.gameLog.create({
-                data: {
-                  gameId: dbGame.id,
-                  message: `${player.name} เล่นการ์ด [${playedCard.name}] ➔ คะแนนใหม่: ${player.score}`,
-                  type: 'ACTION',
-                },
+      prisma.room.findUnique({ where: { code } })
+        .then((dbRoom) => {
+          if (dbRoom) {
+            return prisma.game.findFirst({ where: { roomId: dbRoom.id }, orderBy: { createdAt: 'desc' } })
+              .then((dbGame) => {
+                if (dbGame) {
+                  return prisma.gameLog.create({
+                    data: {
+                      gameId: dbGame.id,
+                      message: `${player.name} เล่นการ์ด [${playedCard.name}] ➔ คะแนนใหม่: ${player.score}`,
+                      type: 'ACTION',
+                    },
+                  }).catch(() => {});
+                }
               }).catch(() => {});
-            }
-          });
-        }
-      });
+          }
+        })
+        .catch((err) => {
+          console.warn('[Prisma Non-Fatal in playCard]:', err?.message || err);
+        });
     } catch (dbErr) {
-      console.error('[Prisma DB Error] in playCard:', dbErr);
+      console.warn('[Prisma DB Error in playCard]:', dbErr);
     }
 
     console.log(`[PLAY] Player: ${player.name} Card: ${playedCard.id}`);
@@ -775,25 +778,30 @@ class ServerGameEngine {
 
     game.updatedAt = new Date().toISOString();
 
-    // Persist turn update to MySQL via Prisma
+    // Persist turn update to MySQL via Prisma (Non-fatal, safe catch)
     try {
-      prisma.room.findUnique({ where: { code } }).then((dbRoom) => {
-        if (dbRoom) {
-          prisma.game.findFirst({ where: { roomId: dbRoom.id }, orderBy: { createdAt: 'desc' } }).then((dbGame) => {
-            if (dbGame) {
-              prisma.game.update({
-                where: { id: dbGame.id },
-                data: {
-                  currentTurnPlayerId: game.currentPlayerId,
-                  turnNumber: game.currentRound,
-                },
+      prisma.room.findUnique({ where: { code } })
+        .then((dbRoom) => {
+          if (dbRoom) {
+            return prisma.game.findFirst({ where: { roomId: dbRoom.id }, orderBy: { createdAt: 'desc' } })
+              .then((dbGame) => {
+                if (dbGame) {
+                  return prisma.game.update({
+                    where: { id: dbGame.id },
+                    data: {
+                      currentTurnPlayerId: game.currentPlayerId,
+                      turnNumber: game.currentRound,
+                    },
+                  }).catch(() => {});
+                }
               }).catch(() => {});
-            }
-          });
-        }
-      });
+          }
+        })
+        .catch((err) => {
+          console.warn('[Prisma Non-Fatal in endTurn]:', err?.message || err);
+        });
     } catch (dbErr) {
-      console.error('[Prisma DB Error] in endTurn:', dbErr);
+      console.warn('[Prisma DB Error in endTurn]:', dbErr);
     }
 
     return { success: true, game };
@@ -1006,8 +1014,10 @@ class ServerGameEngine {
                 data: { status: 'ENDED' },
               }).catch(() => {});
             }
-          });
+          }).catch(() => {});
         }
+      }).catch((err) => {
+        console.warn('[Prisma Non-Fatal in finishGame]:', err?.message || err);
       });
 
       // Update final bloodSugar and knowledgePoints for every player in database
@@ -1108,7 +1118,7 @@ class ServerGameEngine {
                   prisma.room.update({ where: { id: dbRoom.id }, data: { status: 'FINISHED', playerCount: 0 } }).catch(() => {});
                   prisma.game.updateMany({ where: { roomId: dbRoom.id, status: 'IN_PROGRESS' }, data: { status: 'ENDED' } }).catch(() => {});
                 }
-              });
+              }).catch(() => {});
             } catch (dbErr) {}
           }
         }, 120000);
@@ -1171,7 +1181,7 @@ class ServerGameEngine {
               prisma.room.update({ where: { id: dbRoom.id }, data: { status: 'FINISHED', playerCount: 0 } }).catch(() => {});
               prisma.game.updateMany({ where: { roomId: dbRoom.id, status: 'IN_PROGRESS' }, data: { status: 'ENDED' } }).catch(() => {});
             }
-          });
+          }).catch(() => {});
         } catch (dbErr) {}
         return { roomCode, isRoomClosed: true };
       }
@@ -1190,7 +1200,7 @@ class ServerGameEngine {
             prisma.room.update({ where: { id: dbRoom.id }, data: { status: 'FINISHED', playerCount: 0 } }).catch(() => {});
             prisma.game.updateMany({ where: { roomId: dbRoom.id, status: 'IN_PROGRESS' }, data: { status: 'ENDED' } }).catch(() => {});
           }
-        });
+        }).catch(() => {});
       } catch (dbErr) {}
       return { roomCode, isRoomClosed: true };
     }
@@ -1264,11 +1274,10 @@ class ServerGameEngine {
     });
     game.updatedAt = new Date().toISOString();
 
-    // Persist bot to MySQL via Prisma
-    try {
-      const dbRoom = await prisma.room.findUnique({ where: { code } });
+    // Persist bot to MySQL via Prisma (Background, non-blocking for instant response)
+    prisma.room.findUnique({ where: { code } }).then((dbRoom) => {
       if (dbRoom) {
-        await prisma.player.create({
+        prisma.player.create({
           data: {
             id: botPlayer.id,
             name: availableName,
@@ -1278,16 +1287,16 @@ class ServerGameEngine {
             knowledgePoints: 0,
             roomId: dbRoom.id,
           },
-        });
-        await prisma.room.update({
-          where: { id: dbRoom.id },
-          data: { playerCount: game.players.length },
-        });
-        console.log(`[Prisma DB] Successfully inserted Bot ${availableName} into Room ${code} (Total: ${game.players.length}) in MySQL!`);
+        }).then(() => {
+          prisma.room.update({
+            where: { id: dbRoom.id },
+            data: { playerCount: game.players.length },
+          }).catch(() => {});
+        }).catch(() => {});
       }
-    } catch (dbErr) {
-      console.error('[Prisma DB Error] Failed to insert bot into MySQL:', dbErr);
-    }
+    }).catch((dbErr) => {
+      console.warn('[Prisma DB Non-Fatal] Failed to insert bot into MySQL:', dbErr?.message || dbErr);
+    });
 
     return { success: true, game, bot: botPlayer };
   }
@@ -1310,8 +1319,8 @@ class ServerGameEngine {
     if (!bot || !bot.isBot) return;
 
     try {
-      // Step 1: Thinking delay before drawing (1.0s)
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      // Step 1: Thinking delay before drawing (450ms)
+      await new Promise((resolve) => setTimeout(resolve, 450));
 
       const gameCheck1 = this.games.get(code);
       if (!gameCheck1 || gameCheck1.status !== 'PLAYING' || gameCheck1.currentPlayerId !== botPlayerId) return;
@@ -1324,8 +1333,8 @@ class ServerGameEngine {
         }
       }
 
-      // Step 3: Decision delay before playing card (1.5s)
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      // Step 3: Decision delay before playing card (600ms)
+      await new Promise((resolve) => setTimeout(resolve, 600));
 
       const gameCheck2 = this.games.get(code);
       if (!gameCheck2 || gameCheck2.status !== 'PLAYING' || gameCheck2.currentPlayerId !== botPlayerId) return;
@@ -1363,10 +1372,10 @@ class ServerGameEngine {
         }
       }
 
-      // If Quiz is triggered for the bot, answer it after 1.8s
+      // If Quiz is triggered for the bot, answer it after 800ms
       const gameCheckQuiz = this.games.get(code);
       if (gameCheckQuiz && gameCheckQuiz.activeQuiz && gameCheckQuiz.activeQuiz.playerId === botPlayerId) {
-        await new Promise((resolve) => setTimeout(resolve, 1800));
+        await new Promise((resolve) => setTimeout(resolve, 800));
 
         const q = gameCheckQuiz.activeQuiz;
         // 80% accuracy for bot knowledge
@@ -1380,16 +1389,16 @@ class ServerGameEngine {
           broadcastFn(ansResult.game);
         }
 
-        // Wait 1.5s then dismiss quiz modal
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        // Wait 600ms then dismiss quiz modal
+        await new Promise((resolve) => setTimeout(resolve, 600));
         const dismissResult = this.dismissActiveQuiz(code, botPlayerId);
         if (dismissResult.success && dismissResult.game) {
           broadcastFn(dismissResult.game);
         }
       }
 
-      // Step 5: Delay before ending turn (1.2s)
-      await new Promise((resolve) => setTimeout(resolve, 1200));
+      // Step 5: Delay before ending turn (450ms)
+      await new Promise((resolve) => setTimeout(resolve, 450));
 
       const gameCheck3 = this.games.get(code);
       if (!gameCheck3 || gameCheck3.status !== 'PLAYING' || gameCheck3.currentPlayerId !== botPlayerId) return;
