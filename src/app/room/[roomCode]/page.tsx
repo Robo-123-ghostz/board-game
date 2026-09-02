@@ -44,6 +44,7 @@ import {
   Bot,
   UserPlus,
   Settings,
+  Loader2,
 } from 'lucide-react';
 
 export default function RoomPage() {
@@ -82,8 +83,9 @@ export default function RoomPage() {
   const [showLog, setShowLog] = useState(false); // Collapsible log for Mobile
   const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
   const [isServerSettingsOpen, setIsServerSettingsOpen] = useState(false);
-  const [localPlayedInTurn, setLocalPlayedInTurn] = useState(false);
-  const [localDrawnInTurn, setLocalDrawnInTurn] = useState(false);
+  const [playingCardId, setPlayingCardId] = useState<string | null>(null);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [isEndingTurn, setIsEndingTurn] = useState(false);
 
   const logEndRef = useRef<HTMLDivElement>(null);
   const prevRoundRef = useRef<number | null>(null);
@@ -94,21 +96,15 @@ export default function RoomPage() {
     setIsMuted(soundManager.getIsMuted());
   }, []);
 
-  // Reset local turn action flags whenever turn changes
-  useEffect(() => {
-    setLocalPlayedInTurn(false);
-    setLocalDrawnInTurn(false);
-  }, [gameState?.currentPlayerId, gameState?.currentRound]);
-
   // Current player info
   const currentPlayer = gameState?.players?.find((p) => p.id === session?.playerId);
   const isHost = currentPlayer?.isHost || session?.isHost || false;
   const isMyTurn = gameState?.currentPlayerId === session?.playerId;
-  const hasDrawn = isMyTurn && (gameState?.hasDrawn === true || localDrawnInTurn || gameState?.turnPhase !== 'DRAW');
-  const hasPlayedCard = isMyTurn && (gameState?.hasPlayedCard === true || localPlayedInTurn);
-  const canDraw = isMyTurn && !hasDrawn;
-  const canPlayCard = isMyTurn && hasDrawn && !hasPlayedCard;
-  const canEndTurn = isMyTurn && hasDrawn && hasPlayedCard;
+  const hasDrawn = isMyTurn && (gameState?.hasDrawn === true || gameState?.turnPhase !== 'DRAW');
+  const hasPlayedCard = isMyTurn && gameState?.hasPlayedCard === true;
+  const canDraw = isMyTurn && !hasDrawn && !isDrawing && !playingCardId && !isEndingTurn;
+  const canPlayCard = isMyTurn && hasDrawn && !hasPlayedCard && !playingCardId && !isEndingTurn;
+  const canEndTurn = isMyTurn && hasDrawn && hasPlayedCard && !isEndingTurn && !playingCardId;
   const activeTurnPlayer = gameState?.players?.find((p) => p.id === gameState?.currentPlayerId);
   const otherPlayers = gameState?.players?.filter((p) => p.id !== session?.playerId) || [];
 
@@ -239,6 +235,60 @@ export default function RoomPage() {
         }
       }
     );
+  };
+
+  // Play Card Handler with async safety
+  const handlePlayCard = async (cardId: string, cardPoints: number) => {
+    if (playingCardId || !canPlayCard) return;
+    setPlayingCardId(cardId);
+    setErrorMessage('');
+    soundManager.play(cardPoints >= 0 ? 'score_up' : 'score_down');
+    try {
+      const res = await playCard(cardId, selectedTargetId);
+      if (!res.success && res.error) {
+        setErrorMessage(res.error);
+      }
+    } catch {
+      setErrorMessage('เกิดข้อผิดพลาดในการลงการ์ด');
+    } finally {
+      setPlayingCardId(null);
+    }
+  };
+
+  // Draw Card Handler with async safety
+  const handleDrawCard = async () => {
+    if (isDrawing || !canDraw) return;
+    setIsDrawing(true);
+    setErrorMessage('');
+    soundManager.play('card_draw');
+    try {
+      const res = await sendGameAction('DRAW');
+      if (!res.success && res.error) {
+        setErrorMessage(res.error);
+      }
+    } catch {
+      setErrorMessage('เกิดข้อผิดพลาดในการจั่วการ์ด');
+    } finally {
+      setIsDrawing(false);
+    }
+  };
+
+  // End Turn Handler with async safety
+  const handleEndTurn = async () => {
+    if (isEndingTurn || !canEndTurn) return;
+    setIsEndingTurn(true);
+    setErrorMessage('');
+    soundManager.play('card_discard');
+    try {
+      const res = await sendGameAction('END_TURN');
+      if (!res.success && res.error) {
+        setErrorMessage(res.error);
+      }
+    } catch {
+      setErrorMessage('เกิดข้อผิดพลาดในการจบเทิร์น');
+    } finally {
+      setIsEndingTurn(false);
+    }
   };
 
   // Debounced Action Wrapper (Spam protection)
@@ -1017,39 +1067,49 @@ export default function RoomPage() {
                       </div>
 
                       <div className="pt-2 border-t border-white/20">
-                        <button
-                          disabled={!canPlayCard || isActionBusy}
-                          onClick={() =>
-                            executeDebouncedAction(() => {
-                              playCard(c.id);
-                              setLocalPlayedInTurn(true);
-                              soundManager.play(c.points >= 0 ? 'score_up' : 'score_down');
-                            })
-                          }
-                          className={`w-full py-2.5 rounded-xl text-xs font-black gap-1.5 border flex items-center justify-center transition-all shadow-md ${
-                            canPlayCard
-                              ? 'bg-slate-950/80 hover:bg-slate-900 text-white border-cyan-400/60 ring-1 ring-cyan-500/40 cursor-pointer active:scale-95'
-                              : 'bg-slate-950/40 text-slate-500 border-white/10 opacity-50 cursor-not-allowed'
-                          }`}
-                          title={
-                            !isMyTurn
-                              ? 'รอให้ถึงเทิร์นของคุณก่อน'
-                              : !hasDrawn
-                              ? '⚠️ ต้องกดจั่วการ์ดก่อน จึงจะสามารถลงการ์ดได้'
-                              : hasPlayedCard
-                              ? 'คุณลงการ์ดในเทิร์นนี้แล้ว กรุณากดจบเทิร์น'
-                              : 'กดเพื่อลงเล่นการ์ดนี้ (ปรับระดับคะแนนตัวเอง)'
-                          }
-                        >
-                          <Zap className={`w-3.5 h-3.5 ${canPlayCard ? 'text-amber-300' : 'text-slate-500'}`} />
-                          <span>
-                            {canPlayCard
-                              ? '⚡ เล่นการ์ด'
-                              : !hasDrawn && isMyTurn
-                              ? '🔒 ต้องจั่วการ์ดก่อน'
-                              : '⚡ เล่นการ์ด'}
-                          </span>
-                        </button>
+                        {(() => {
+                          const isPlayingThis = playingCardId === c.id;
+                          return (
+                            <button
+                              disabled={!canPlayCard || isPlayingThis}
+                              onClick={() => handlePlayCard(c.id, c.points)}
+                              className={`w-full py-2.5 rounded-xl text-xs font-black gap-1.5 border flex items-center justify-center transition-all shadow-md ${
+                                isPlayingThis
+                                  ? 'bg-cyan-900/80 text-cyan-200 border-cyan-400 ring-2 ring-cyan-400 animate-pulse'
+                                  : canPlayCard
+                                  ? 'bg-slate-950/80 hover:bg-slate-900 text-white border-cyan-400/60 ring-1 ring-cyan-500/40 cursor-pointer active:scale-95'
+                                  : 'bg-slate-950/40 text-slate-500 border-white/10 opacity-50 cursor-not-allowed'
+                              }`}
+                              title={
+                                !isMyTurn
+                                  ? 'รอให้ถึงเทิร์นของคุณก่อน'
+                                  : !hasDrawn
+                                  ? '⚠️ ต้องกดจั่วการ์ดก่อน จึงจะสามารถลงการ์ดได้'
+                                  : hasPlayedCard
+                                  ? 'คุณลงการ์ดในเทิร์นนี้แล้ว กรุณากดจบเทิร์น'
+                                  : 'กดเพื่อลงเล่นการ์ดนี้ (ปรับระดับคะแนนตัวเอง)'
+                              }
+                            >
+                              {isPlayingThis ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300" />
+                                  <span>กำลังลงการ์ด...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Zap className={`w-3.5 h-3.5 ${canPlayCard ? 'text-amber-300' : 'text-slate-500'}`} />
+                                  <span>
+                                    {canPlayCard
+                                      ? '⚡ เล่นการ์ด'
+                                      : !hasDrawn && isMyTurn
+                                      ? '🔒 ต้องจั่วการ์ดก่อน'
+                                      : '⚡ เล่นการ์ด'}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   );
@@ -1068,45 +1128,45 @@ export default function RoomPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* 1. DRAW BUTTON */}
                 <button
-                  disabled={!canDraw || isActionBusy}
-                  onClick={() =>
-                    executeDebouncedAction(() => {
-                      sendGameAction('DRAW');
-                      setLocalDrawnInTurn(true);
-                      soundManager.play('card_draw');
-                    })
-                  }
+                  disabled={!canDraw || isDrawing}
+                  onClick={() => handleDrawCard()}
                   className={`min-h-[54px] rounded-2xl text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                    canDraw
-                      ? 'bg-gradient-to-r from-teal-500 via-emerald-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/40 ring-2 ring-cyan-400 animate-pulse'
+                    isDrawing
+                      ? 'bg-teal-900/80 text-teal-200 border border-teal-400 ring-2 ring-teal-400 animate-pulse'
+                      : canDraw
+                      ? 'bg-gradient-to-r from-teal-500 via-emerald-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/40 ring-2 ring-cyan-400 animate-pulse active:scale-98'
                       : hasDrawn
                       ? 'opacity-40 grayscale cursor-not-allowed bg-slate-900 text-slate-500 border border-slate-800'
                       : 'opacity-40 cursor-not-allowed bg-slate-900 text-slate-500'
                   }`}
                   title={hasDrawn ? 'คุณจั่วการ์ดในเทิร์นนี้เรียบร้อยแล้ว' : 'กดเพื่อจั่วการ์ด'}
                 >
-                  <Sparkles className="w-5 h-5" />
-                  {hasDrawn ? (
-                    <span>🃏 จั่วการ์ดแล้ว ✅</span>
+                  {isDrawing ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin text-teal-300" />
+                      <span>กำลังจั่วการ์ด...</span>
+                    </>
                   ) : (
-                    <span>🃏 จั่วการ์ด {canDraw ? '(กดเพื่อจั่ว)' : ''}</span>
+                    <>
+                      <Sparkles className="w-5 h-5" />
+                      {hasDrawn ? (
+                        <span>🃏 จั่วการ์ดแล้ว ✅</span>
+                      ) : (
+                        <span>🃏 จั่วการ์ด {canDraw ? '(กดเพื่อจั่ว)' : ''}</span>
+                      )}
+                    </>
                   )}
                 </button>
 
                 {/* 2. END TURN / SKIP BUTTON */}
                 <button
-                  disabled={!canEndTurn || isActionBusy}
-                  onClick={() =>
-                    executeDebouncedAction(() => {
-                      sendGameAction('END_TURN');
-                      setLocalPlayedInTurn(false);
-                      setLocalDrawnInTurn(false);
-                      soundManager.play('card_discard');
-                    })
-                  }
+                  disabled={!canEndTurn || isEndingTurn}
+                  onClick={() => handleEndTurn()}
                   className={`min-h-[54px] rounded-2xl text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                    canEndTurn
-                      ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white shadow-lg shadow-purple-500/40 ring-2 ring-purple-400'
+                    isEndingTurn
+                      ? 'bg-purple-900/80 text-purple-200 border border-purple-400 ring-2 ring-purple-400 animate-pulse'
+                      : canEndTurn
+                      ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white shadow-lg shadow-purple-500/40 ring-2 ring-purple-400 active:scale-98'
                       : 'opacity-40 grayscale cursor-not-allowed bg-slate-900 text-slate-500 border border-slate-800'
                   }`}
                   title={
@@ -1117,13 +1177,22 @@ export default function RoomPage() {
                       : 'จบเทิร์นและส่งต่อให้ผู้เล่นคนถัดไป'
                   }
                 >
-                  <RefreshCw className="w-5 h-5" />
-                  {isMyTurn && !hasDrawn ? (
-                    <span>🔄 จบเทิร์น (ต้องจั่วก่อน ⚠️)</span>
-                  ) : isMyTurn && !hasPlayedCard ? (
-                    <span>🔄 จบเทิร์น (ต้องลงการ์ดก่อน ⚠️)</span>
+                  {isEndingTurn ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin text-purple-300" />
+                      <span>กำลังส่งต่อเทิร์น...</span>
+                    </>
                   ) : (
-                    <span>🔄 จบเทิร์น</span>
+                    <>
+                      <RefreshCw className="w-5 h-5" />
+                      {isMyTurn && !hasDrawn ? (
+                        <span>🔄 จบเทิร์น (ต้องจั่วก่อน ⚠️)</span>
+                      ) : isMyTurn && !hasPlayedCard ? (
+                        <span>🔄 จบเทิร์น (ต้องลงการ์ดก่อน ⚠️)</span>
+                      ) : (
+                        <span>🔄 จบเทิร์น (End Turn)</span>
+                      )}
+                    </>
                   )}
                 </button>
               </div>
