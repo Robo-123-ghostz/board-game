@@ -36,6 +36,7 @@ interface SocketContextType {
   dismissKnowledgeQuiz: () => void;
   sendGameAction: (actionType: 'DRAW' | 'NEXT_PHASE' | 'END_TURN') => void;
   leaveRoom: () => void;
+  reconnect: () => void;
 }
 
 const SocketContext = createContext<SocketContextType>({
@@ -63,6 +64,7 @@ const SocketContext = createContext<SocketContextType>({
   dismissKnowledgeQuiz: () => {},
   sendGameAction: () => {},
   leaveRoom: () => {},
+  reconnect: () => {},
 });
 
 const getStoredCustomSocketUrl = (): string | null => {
@@ -120,18 +122,18 @@ function getSocketServerUrls(customUrl?: string | null): string[] {
     }
   }
 
-  // 2. Explicit Environment Variable if configured
+  // 2. Localhost dev server (if running locally on localhost/127.0.0.1, connect to current origin first)
+  if (hostname === 'localhost' || hostname === '127.0.0.1') {
+    if (origin && !urls.includes(origin)) {
+      urls.push(origin);
+    }
+  }
+
+  // 3. Explicit Environment Variable if configured
   if (envUrl && envUrl.trim().length > 0) {
     const trimmedEnv = envUrl.trim().replace(/\/+$/, '');
     if (!(protocol === 'https:' && trimmedEnv.startsWith('http:')) && !urls.includes(trimmedEnv)) {
       urls.push(trimmedEnv);
-    }
-  }
-
-  // 3. Localhost dev server (if running locally on localhost/127.0.0.1)
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    if (origin && !urls.includes(origin)) {
-      urls.push(origin);
     }
   }
 
@@ -207,12 +209,13 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       setActiveServerUrl(url);
 
       const instance = io(url, {
-        transports: ['websocket', 'polling'],
+        transports: ['polling', 'websocket'],
         autoConnect: true,
         reconnection: true,
-        reconnectionAttempts: 10,
-        reconnectionDelay: 500,
-        timeout: 2000,
+        reconnectionAttempts: Infinity,
+        reconnectionDelay: 1000,
+        reconnectionDelayMax: 5000,
+        timeout: 20000,
       });
 
       instance.on('connect', () => {
@@ -244,8 +247,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         console.warn(`[Client Engine] Connection error to ${url}:`, err.message);
         setIsConnected(false);
 
-        // Auto-switch to fallback URL if primary fails
-        if (currentUrlIndex < serverUrls.length - 1) {
+        // Only switch to fallback URL if user is NOT currently inside an active game session!
+        const sess = getStoredSession();
+        const isInActiveRoom = Boolean(sess && sess.roomCode);
+
+        if (!isInActiveRoom && currentUrlIndex < serverUrls.length - 1) {
           currentUrlIndex++;
           console.log('[Socket Engine] Attempting fallback URL:', serverUrls[currentUrlIndex]);
           instance.disconnect();
@@ -504,6 +510,30 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     setGameState(null);
   };
 
+  const manualReconnect = () => {
+    console.log('[Socket Engine] Manual reconnect requested');
+    if (socket) {
+      if (!socket.connected) {
+        socket.connect();
+      }
+      const sess = getStoredSession();
+      if (sess && sess.roomCode && sess.playerId) {
+        socket.emit(
+          'player:reconnect',
+          { roomCode: sess.roomCode, playerId: sess.playerId },
+          (res: { success: boolean; game?: EngineGameState; error?: string }) => {
+            if (res && res.success && res.game) {
+              setGameState(res.game);
+              setLastError(null);
+            } else if (res && res.error) {
+              setLastError(res.error);
+            }
+          }
+        );
+      }
+    }
+  };
+
   if (!isMounted) {
     return <>{children}</>;
   }
@@ -535,6 +565,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         dismissKnowledgeQuiz,
         sendGameAction,
         leaveRoom,
+        reconnect: manualReconnect,
       }}
     >
       {children}

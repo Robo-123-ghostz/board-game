@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/types/game';
 import { KnowledgeQuizModal } from '@/components/game/KnowledgeQuizModal';
 import { HowToPlayModal } from '@/components/game/HowToPlayModal';
+import { ServerSettingsModal } from '@/components/server/ServerSettingsModal';
 import { soundManager } from '@/lib/soundManager';
 import {
   Copy,
@@ -42,6 +43,7 @@ import {
   WifiOff,
   Bot,
   UserPlus,
+  Settings,
 } from 'lucide-react';
 
 export default function RoomPage() {
@@ -66,6 +68,7 @@ export default function RoomPage() {
     dismissKnowledgeQuiz,
     sendGameAction,
     leaveRoom,
+    reconnect,
   } = useSocket();
 
   const [copied, setCopied] = useState(false);
@@ -77,6 +80,7 @@ export default function RoomPage() {
   const [isActionBusy, setIsActionBusy] = useState(false);
   const [showLog, setShowLog] = useState(false); // Collapsible log for Mobile
   const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
+  const [isServerSettingsOpen, setIsServerSettingsOpen] = useState(false);
   const [localPlayedInTurn, setLocalPlayedInTurn] = useState(false);
   const [localDrawnInTurn, setLocalDrawnInTurn] = useState(false);
 
@@ -354,7 +358,18 @@ export default function RoomPage() {
 
           <div className="flex items-center gap-2">
             {/* Real-Time Mobile Connection Status Indicator */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#090d26] border border-indigo-900/80 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                if (!isConnected) {
+                  reconnect();
+                } else {
+                  setIsServerSettingsOpen(true);
+                }
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#090d26] border border-indigo-900/80 text-[11px] font-semibold hover:border-indigo-600 transition-all cursor-pointer"
+              title={isConnected ? 'สถานะเซิร์ฟเวอร์ (คลิกเพื่อดูการตั้งค่า)' : 'คลิกเพื่อลองเชื่อมต่อใหม่'}
+            >
               {isConnected ? (
                 <>
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -363,10 +378,10 @@ export default function RoomPage() {
               ) : (
                 <>
                   <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-                  <span className="text-rose-400 font-bold">🔴 หลุดจาก Server</span>
+                  <span className="text-rose-400 font-bold">🔴 หลุดจาก Server (กดต่อใหม่)</span>
                 </>
               )}
-            </div>
+            </button>
 
             {/* How to Play Guide Button */}
             <button
@@ -417,10 +432,30 @@ export default function RoomPage() {
 
         {/* Connection Loss Warning Banner */}
         {!isConnected && (
-          <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-200 text-xs font-bold flex items-center justify-between animate-pulse">
+          <div className="p-3.5 rounded-2xl bg-rose-950/80 border-2 border-rose-500/80 text-rose-200 text-xs font-bold flex flex-wrap items-center justify-between gap-2 shadow-xl shadow-rose-950/60">
             <div className="flex items-center gap-2">
-              <WifiOff className="w-4 h-4 text-rose-400 shrink-0" />
-              <span>การเชื่อมต่อขาดหาย กำลังพยายามเชื่อมต่อใหม่...</span>
+              <WifiOff className="w-4 h-4 text-rose-400 shrink-0 animate-bounce" />
+              <span>การเชื่อมต่อขาดหาย กำลังพยายามเชื่อมต่อใหม่อัตโนมัติ...</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => reconnect()}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                title="กดเพื่อสั่ง Reconnect ไปยังเซิร์ฟเวอร์ทันที"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>ลองเชื่อมต่อใหม่</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsServerSettingsOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5"
+                title="ตรวจสอบหรือเปลี่ยน URL ของ Socket Server"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>ตั้งค่า Server</span>
+              </button>
             </div>
           </div>
         )}
@@ -1094,6 +1129,13 @@ export default function RoomPage() {
       <HowToPlayModal
         isOpen={isHowToPlayOpen}
         onClose={() => setIsHowToPlayOpen(false)}
+      />
+
+      {/* 18. SERVER SETTINGS MODAL */}
+      <ServerSettingsModal
+        isOpen={isServerSettingsOpen}
+        onClose={() => setIsServerSettingsOpen(false)}
+        triggerButton={false}
       />
     </main>
   );

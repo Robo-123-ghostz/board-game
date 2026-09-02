@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma';
 class ServerGameEngine {
   private games: Map<string, EngineGameState> = new Map();
   private socketToPlayer: Map<string, { roomCode: string; playerId: string }> = new Map();
+  private roomCleanupTimers: Map<string, NodeJS.Timeout> = new Map();
 
   /**
    * Generate unique 5-character room code
@@ -419,8 +420,8 @@ class ServerGameEngine {
 
     for (const card of game.deck) {
       if (seen.has(card.id)) {
-        console.error(`[CRITICAL CARD ERROR] Duplicate card ID detected in deck: ${card.id}`);
-        throw new Error(`Duplicate card detected: ${card.id}`);
+        console.warn(`[CARD VALIDATION WARNING] Duplicate card ID detected in deck: ${card.id}`);
+        return false;
       }
       seen.add(card.id);
     }
@@ -428,10 +429,10 @@ class ServerGameEngine {
     for (const player of game.players) {
       for (const card of player.hand) {
         if (seen.has(card.id)) {
-          console.error(
-            `[CRITICAL CARD ERROR] Duplicate card ID detected in player ${player.name}'s hand: ${card.id}`
+          console.warn(
+            `[CARD VALIDATION WARNING] Duplicate card ID detected in player ${player.name}'s hand: ${card.id}`
           );
-          throw new Error(`Duplicate card detected: ${card.id}`);
+          return false;
         }
         seen.add(card.id);
       }
@@ -439,13 +440,12 @@ class ServerGameEngine {
 
     for (const card of game.discardPile ?? []) {
       if (seen.has(card.id)) {
-        console.error(`[CRITICAL CARD ERROR] Duplicate card ID detected in discard pile: ${card.id}`);
-        throw new Error(`Duplicate card detected: ${card.id}`);
+        console.warn(`[CARD VALIDATION WARNING] Duplicate card ID detected in discard pile: ${card.id}`);
+        return false;
       }
       seen.add(card.id);
     }
 
-    console.log(`[VALIDATION] Duplicate cards: 0 (Total active cards across room: ${seen.size})`);
     return true;
   }
 
@@ -1042,6 +1042,13 @@ class ServerGameEngine {
     const player = game.players.find((p) => p.id === playerId);
     if (!player) return { success: false };
 
+    // Clear grace period cleanup timer if active
+    if (this.roomCleanupTimers.has(code)) {
+      console.log(`[Game Engine] Player reconnected to room ${code}. Cancelling room cleanup timer.`);
+      clearTimeout(this.roomCleanupTimers.get(code)!);
+      this.roomCleanupTimers.delete(code);
+    }
+
     player.socketId = newSocketId;
     player.connected = true;
     this.socketToPlayer.set(newSocketId, { roomCode: game.roomCode, playerId });
@@ -1086,17 +1093,28 @@ class ServerGameEngine {
 
     const hasConnected = game.players.some((p) => p.connected && !p.isBot);
     if (!hasConnected) {
-      this.games.delete(roomCode);
-      // Persist to MySQL via Prisma
-      try {
-        prisma.room.findUnique({ where: { code: roomCode } }).then((dbRoom) => {
-          if (dbRoom) {
-            prisma.room.update({ where: { id: dbRoom.id }, data: { status: 'FINISHED', playerCount: 0 } }).catch(() => {});
-            prisma.game.updateMany({ where: { roomId: dbRoom.id, status: 'IN_PROGRESS' }, data: { status: 'ENDED' } }).catch(() => {});
+      // Set a 2-minute grace period before cleaning up the room so players can reconnect
+      if (!this.roomCleanupTimers.has(roomCode)) {
+        console.log(`[Game Engine] All human players offline in room ${roomCode}. Starting 120s grace period...`);
+        const timer = setTimeout(() => {
+          this.roomCleanupTimers.delete(roomCode);
+          const currentGame = this.games.get(roomCode);
+          if (currentGame && !currentGame.players.some((p) => p.connected && !p.isBot)) {
+            console.log(`[Game Engine] Grace period expired. Closing room ${roomCode}.`);
+            this.games.delete(roomCode);
+            try {
+              prisma.room.findUnique({ where: { code: roomCode } }).then((dbRoom) => {
+                if (dbRoom) {
+                  prisma.room.update({ where: { id: dbRoom.id }, data: { status: 'FINISHED', playerCount: 0 } }).catch(() => {});
+                  prisma.game.updateMany({ where: { roomId: dbRoom.id, status: 'IN_PROGRESS' }, data: { status: 'ENDED' } }).catch(() => {});
+                }
+              });
+            } catch (dbErr) {}
           }
-        });
-      } catch (dbErr) {}
-      return { roomCode, isRoomClosed: true };
+        }, 120000);
+        this.roomCleanupTimers.set(roomCode, timer);
+      }
+      return { roomCode, game, isRoomClosed: false };
     }
 
     game.updatedAt = new Date().toISOString();
@@ -1142,6 +1160,10 @@ class ServerGameEngine {
           type: 'SYSTEM',
         });
       } else {
+        if (this.roomCleanupTimers.has(roomCode)) {
+          clearTimeout(this.roomCleanupTimers.get(roomCode)!);
+          this.roomCleanupTimers.delete(roomCode);
+        }
         this.games.delete(roomCode);
         try {
           prisma.room.findUnique({ where: { code: roomCode } }).then((dbRoom) => {
@@ -1157,6 +1179,10 @@ class ServerGameEngine {
 
     const hasHumanLeft = game.players.some((p) => !p.isBot);
     if (!hasHumanLeft || game.players.length === 0) {
+      if (this.roomCleanupTimers.has(roomCode)) {
+        clearTimeout(this.roomCleanupTimers.get(roomCode)!);
+        this.roomCleanupTimers.delete(roomCode);
+      }
       this.games.delete(roomCode);
       try {
         prisma.room.findUnique({ where: { code: roomCode } }).then((dbRoom) => {

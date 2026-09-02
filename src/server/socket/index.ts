@@ -92,13 +92,18 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, playerId }: { roomCode: string; playerId: string },
       callback?: any
     ) => {
-      const code = roomCode.toUpperCase().trim();
-      const updatedGame = serverGameEngine.toggleReady(code, playerId);
-      if (updatedGame) {
-        broadcastGameState(code, updatedGame);
-        if (callback) callback({ success: true, game: updatedGame, room: updatedGame });
-      } else {
-        emitError(callback, 'ไม่พบห้องหรือผู้เล่น');
+      try {
+        const code = roomCode.toUpperCase().trim();
+        const updatedGame = serverGameEngine.toggleReady(code, playerId);
+        if (updatedGame) {
+          broadcastGameState(code, updatedGame);
+          if (callback) callback({ success: true, game: updatedGame, room: updatedGame });
+        } else {
+          emitError(callback, 'ไม่พบห้องหรือผู้เล่น');
+        }
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in player:ready:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการเปลี่ยนสถานะพร้อม');
       }
     };
 
@@ -107,14 +112,19 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, hostPlayerId, maxRounds }: { roomCode: string; hostPlayerId: string; maxRounds: number },
       callback?: any
     ) => {
-      const code = roomCode.toUpperCase().trim();
-      const result = serverGameEngine.setMaxRounds(code, hostPlayerId, maxRounds);
-      if (!result.success || !result.game) {
-        return emitError(callback, result.error || 'ไม่สามารถตั้งจำนวนรอบได้');
-      }
+      try {
+        const code = roomCode.toUpperCase().trim();
+        const result = serverGameEngine.setMaxRounds(code, hostPlayerId, maxRounds);
+        if (!result.success || !result.game) {
+          return emitError(callback, result.error || 'ไม่สามารถตั้งจำนวนรอบได้');
+        }
 
-      broadcastGameState(code, result.game);
-      if (callback) callback({ success: true, game: result.game });
+        broadcastGameState(code, result.game);
+        if (callback) callback({ success: true, game: result.game });
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in set-max-rounds:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการตั้งจำนวนรอบ');
+      }
     };
 
     // Event: room:add-bot
@@ -122,16 +132,21 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, hostPlayerId }: { roomCode: string; hostPlayerId: string },
       callback?: any
     ) => {
-      console.log(`[Socket Server] Received room:add-bot for Room ${roomCode} from Host ${hostPlayerId}`);
-      const code = roomCode.toUpperCase().trim();
-      const result = await serverGameEngine.addBot(code, hostPlayerId);
-      if (!result.success || !result.game) {
-        console.warn(`[Socket Server] Failed to add bot:`, result.error);
-        return emitError(callback, result.error || 'ไม่สามารถเพิ่ม Bot ได้');
-      }
+      try {
+        console.log(`[Socket Server] Received room:add-bot for Room ${roomCode} from Host ${hostPlayerId}`);
+        const code = roomCode.toUpperCase().trim();
+        const result = await serverGameEngine.addBot(code, hostPlayerId);
+        if (!result.success || !result.game) {
+          console.warn(`[Socket Server] Failed to add bot:`, result.error);
+          return emitError(callback, result.error || 'ไม่สามารถเพิ่ม Bot ได้');
+        }
 
-      broadcastGameState(code, result.game);
-      if (callback) callback({ success: true, game: result.game, bot: result.bot });
+        broadcastGameState(code, result.game);
+        if (callback) callback({ success: true, game: result.game, bot: result.bot });
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in add-bot:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการเพิ่ม Bot');
+      }
     };
 
     // Event: game:start
@@ -139,19 +154,24 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, hostPlayerId }: { roomCode: string; hostPlayerId: string },
       callback?: any
     ) => {
-      const result = await serverGameEngine.startGame(roomCode, hostPlayerId);
-      if (!result.success || !result.game) {
-        return emitError(callback, result.error || 'ไม่สามารถเริ่มเกมได้');
-      }
+      try {
+        const result = await serverGameEngine.startGame(roomCode, hostPlayerId);
+        if (!result.success || !result.game) {
+          return emitError(callback, result.error || 'ไม่สามารถเริ่มเกมได้');
+        }
 
-      broadcastGameState(roomCode, result.game);
-      io.to(roomCode).emit('game-started', { room: result.game, game: result.game });
-      if (callback) callback({ success: true, game: result.game });
+        broadcastGameState(roomCode, result.game);
+        io.to(roomCode).emit('game-started', { room: result.game, game: result.game });
+        if (callback) callback({ success: true, game: result.game });
 
-      // If initial player is bot, trigger bot turn
-      const firstPlayer = result.game.players.find((p) => p.id === result.game?.currentPlayerId);
-      if (firstPlayer && firstPlayer.isBot) {
-        serverGameEngine.executeBotTurn(roomCode, firstPlayer.id, (g) => broadcastGameState(roomCode, g));
+        // If initial player is bot, trigger bot turn
+        const firstPlayer = result.game.players.find((p) => p.id === result.game?.currentPlayerId);
+        if (firstPlayer && firstPlayer.isBot) {
+          serverGameEngine.executeBotTurn(roomCode, firstPlayer.id, (g) => broadcastGameState(roomCode, g));
+        }
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in game:start:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการเริ่มเกม');
       }
     };
 
@@ -165,13 +185,18 @@ export function initializeSocketServer(httpServer: HttpServer) {
       }: { roomCode: string; playerId: string; cardId: string; targetPlayerId?: string },
       callback?: any
     ) => {
-      const result = serverGameEngine.playCard(roomCode, playerId, cardId, targetPlayerId);
-      if (!result.success || !result.game) {
-        return emitError(callback, result.error || 'ไม่สามารถเล่นการ์ดได้');
-      }
+      try {
+        const result = serverGameEngine.playCard(roomCode, playerId, cardId, targetPlayerId);
+        if (!result.success || !result.game) {
+          return emitError(callback, result.error || 'ไม่สามารถเล่นการ์ดได้');
+        }
 
-      broadcastGameState(roomCode, result.game);
-      if (callback) callback({ success: true, game: result.game });
+        broadcastGameState(roomCode, result.game);
+        if (callback) callback({ success: true, game: result.game });
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in game:play-card:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการเล่นการ์ด');
+      }
     };
 
     // Event: game:discard-card
@@ -179,13 +204,18 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, playerId, cardId }: { roomCode: string; playerId: string; cardId: string },
       callback?: any
     ) => {
-      const result = serverGameEngine.discardCard(roomCode, playerId, cardId);
-      if (!result.success || !result.game) {
-        return emitError(callback, result.error || 'ไม่สามารถทิ้งการ์ดได้');
-      }
+      try {
+        const result = serverGameEngine.discardCard(roomCode, playerId, cardId);
+        if (!result.success || !result.game) {
+          return emitError(callback, result.error || 'ไม่สามารถทิ้งการ์ดได้');
+        }
 
-      broadcastGameState(roomCode, result.game);
-      if (callback) callback({ success: true, game: result.game });
+        broadcastGameState(roomCode, result.game);
+        if (callback) callback({ success: true, game: result.game });
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in game:discard-card:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการทิ้งการ์ด');
+      }
     };
 
     // Event: knowledge:submit-answer
@@ -198,13 +228,18 @@ export function initializeSocketServer(httpServer: HttpServer) {
       }: { roomCode: string; playerId: string; questionId: string; selectedIndex: number },
       callback?: any
     ) => {
-      const result = serverGameEngine.submitKnowledgeAnswer(roomCode, playerId, questionId, selectedIndex);
-      if (!result.success || !result.game) {
-        return emitError(callback, result.error || 'ไม่สามารถส่งคำตอบได้');
-      }
+      try {
+        const result = serverGameEngine.submitKnowledgeAnswer(roomCode, playerId, questionId, selectedIndex);
+        if (!result.success || !result.game) {
+          return emitError(callback, result.error || 'ไม่สามารถส่งคำตอบได้');
+        }
 
-      broadcastGameState(roomCode, result.game);
-      if (callback) callback({ success: true, game: result.game, result: result.result });
+        broadcastGameState(roomCode, result.game);
+        if (callback) callback({ success: true, game: result.game, result: result.result });
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in knowledge:submit-answer:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการส่งคำตอบ Quiz');
+      }
     };
 
     // Event: knowledge:dismiss-quiz
@@ -212,10 +247,14 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, playerId }: { roomCode: string; playerId: string },
       callback?: any
     ) => {
-      const result = serverGameEngine.dismissActiveQuiz(roomCode, playerId);
-      if (result.success && result.game) {
-        broadcastGameState(roomCode, result.game);
-        if (callback) callback({ success: true });
+      try {
+        const result = serverGameEngine.dismissActiveQuiz(roomCode, playerId);
+        if (result.success && result.game) {
+          broadcastGameState(roomCode, result.game);
+          if (callback) callback({ success: true });
+        }
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in knowledge:dismiss-quiz:', err);
       }
     };
 
@@ -228,19 +267,24 @@ export function initializeSocketServer(httpServer: HttpServer) {
       }: { roomCode: string; playerId: string; actionType: 'DRAW' | 'NEXT_PHASE' | 'END_TURN' },
       callback?: any
     ) => {
-      const result = serverGameEngine.advanceGameTurn(roomCode, playerId, actionType);
-      if (!result.success || !result.game) {
-        return emitError(callback, result.error || 'ไม่สามารถดำเนินการเทิร์นได้');
-      }
-
-      broadcastGameState(roomCode, result.game);
-      if (callback) callback({ success: true, game: result.game });
-
-      if (actionType === 'END_TURN') {
-        const nextPlayer = result.game.players.find((p) => p.id === result.game?.currentPlayerId);
-        if (nextPlayer && nextPlayer.isBot && result.game.status === 'PLAYING') {
-          serverGameEngine.executeBotTurn(roomCode, nextPlayer.id, (g) => broadcastGameState(roomCode, g));
+      try {
+        const result = serverGameEngine.advanceGameTurn(roomCode, playerId, actionType);
+        if (!result.success || !result.game) {
+          return emitError(callback, result.error || 'ไม่สามารถดำเนินการเทิร์นได้');
         }
+
+        broadcastGameState(roomCode, result.game);
+        if (callback) callback({ success: true, game: result.game });
+
+        if (actionType === 'END_TURN') {
+          const nextPlayer = result.game.players.find((p) => p.id === result.game?.currentPlayerId);
+          if (nextPlayer && nextPlayer.isBot && result.game.status === 'PLAYING') {
+            serverGameEngine.executeBotTurn(roomCode, nextPlayer.id, (g) => broadcastGameState(roomCode, g));
+          }
+        }
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in game:action:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการเปลี่ยนเทิร์น');
       }
     };
 
@@ -249,13 +293,18 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, playerId }: { roomCode: string; playerId: string },
       callback?: any
     ) => {
-      const result = serverGameEngine.reconnectPlayer(roomCode, playerId, socket.id);
-      if (result.success && result.game) {
-        socket.join(roomCode);
-        broadcastGameState(roomCode, result.game);
-        if (callback) callback({ success: true, game: result.game, room: result.game });
-      } else {
-        emitError(callback, 'ไม่พบห้องหรือผู้เล่นในการเชื่อมต่อใหม่');
+      try {
+        const result = serverGameEngine.reconnectPlayer(roomCode, playerId, socket.id);
+        if (result.success && result.game) {
+          socket.join(roomCode);
+          broadcastGameState(roomCode, result.game);
+          if (callback) callback({ success: true, game: result.game, room: result.game });
+        } else {
+          emitError(callback, 'ไม่พบห้องหรือผู้เล่นในการเชื่อมต่อใหม่');
+        }
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in player:reconnect:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการเชื่อมต่อกลับเข้าสู่ห้อง');
       }
     };
 
@@ -268,18 +317,23 @@ export function initializeSocketServer(httpServer: HttpServer) {
       }: { roomCode: string; hostPlayerId: string; targetPlayerId: string },
       callback?: any
     ) => {
-      const result = serverGameEngine.kickPlayer(roomCode, hostPlayerId, targetPlayerId);
+      try {
+        const result = serverGameEngine.kickPlayer(roomCode, hostPlayerId, targetPlayerId);
 
-      if (!result.success || !result.game) {
-        return emitError(callback, result.error || 'ไม่สามารถเตะผู้เล่นได้');
+        if (!result.success || !result.game) {
+          return emitError(callback, result.error || 'ไม่สามารถเตะผู้เล่นได้');
+        }
+
+        if (result.kickedSocketId) {
+          io.to(result.kickedSocketId).emit('kicked', { message: 'คุณถูก Host เตะออกจากห้อง' });
+        }
+
+        broadcastGameState(roomCode, result.game);
+        if (callback) callback({ success: true });
+      } catch (err: any) {
+        console.error('[Socket.IO Engine] Error in kick-player:', err);
+        emitError(callback, 'เกิดข้อผิดพลาดในการเตะผู้เล่น');
       }
-
-      if (result.kickedSocketId) {
-        io.to(result.kickedSocketId).emit('kicked', { message: 'คุณถูก Host เตะออกจากห้อง' });
-      }
-
-      broadcastGameState(roomCode, result.game);
-      if (callback) callback({ success: true });
     };
 
     // Register standardized and legacy socket listeners
@@ -310,25 +364,43 @@ export function initializeSocketServer(httpServer: HttpServer) {
 
     socket.on('kick-player', handleKickPlayer);
 
-    // Event: room:leave & player:disconnect
+    // Event: room:leave (Voluntary Leave)
     const handleLeave = () => {
-      const { roomCode, game, isRoomClosed } = serverGameEngine.leaveRoom(socket.id);
-      if (roomCode) {
-        socket.leave(roomCode);
-        if (isRoomClosed) {
-          io.to(roomCode).emit('room-closed', { message: 'Host ได้ออกจากห้อง ห้องถูกปิดแล้ว' });
-        } else if (game) {
-          broadcastGameState(roomCode, game);
+      try {
+        const { roomCode, game, isRoomClosed } = serverGameEngine.leaveRoom(socket.id);
+        if (roomCode) {
+          socket.leave(roomCode);
+          if (isRoomClosed) {
+            io.to(roomCode).emit('room-closed', { message: 'Host ได้ออกจากห้อง ห้องถูกปิดแล้ว' });
+          } else if (game) {
+            broadcastGameState(roomCode, game);
+          }
         }
+      } catch (err) {
+        console.error('[Socket.IO Engine] Error in handleLeave:', err);
+      }
+    };
+
+    // Event: socket disconnect (Network drop / soft disconnect with grace period)
+    const handleDisconnect = () => {
+      console.log(`[Socket.IO Engine] Client disconnected (network/soft): ${socket.id}`);
+      try {
+        const { roomCode, game, isRoomClosed } = serverGameEngine.handleDisconnect(socket.id);
+        if (roomCode) {
+          if (isRoomClosed) {
+            io.to(roomCode).emit('room-closed', { message: 'ผู้เล่นออกจากห้องหมดแล้ว ห้องถูกปิด' });
+          } else if (game) {
+            broadcastGameState(roomCode, game);
+          }
+        }
+      } catch (err) {
+        console.error('[Socket.IO Engine] Error in handleDisconnect:', err);
       }
     };
 
     socket.on('room:leave', handleLeave);
     socket.on('leave-room', handleLeave);
-    socket.on('disconnect', () => {
-      console.log(`[Socket.IO Engine] Client disconnected: ${socket.id}`);
-      handleLeave();
-    });
+    socket.on('disconnect', handleDisconnect);
   });
 
   return io;
