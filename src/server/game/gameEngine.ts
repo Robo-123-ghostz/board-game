@@ -6,15 +6,32 @@ import { prisma } from '@/lib/prisma';
 // ==========================================
 // High-Performance Database Circuit Breaker
 // ==========================================
-let isDbReachable: boolean | null = null;
-let lastDbCheckTime = 0;
+const dbUrl = process.env.DATABASE_URL || '';
+const isLocalhostDb = dbUrl.includes('localhost') || dbUrl.includes('127.0.0.1') || dbUrl === '';
+const isCloudEnv =
+  process.env.RENDER === 'true' ||
+  process.env.RENDER_SERVICE_ID !== undefined ||
+  (process.env.NODE_ENV === 'production' && isLocalhostDb);
+
+// On Render Cloud with localhost MySQL: There is no MySQL server running inside Render container.
+// Disabling Prisma completely prevents 100% of errors, failed TCP sockets, and runs at full RAM speed!
+let isDbReachable: boolean | null = isCloudEnv && isLocalhostDb ? false : null;
+let lastDbCheckTime = isCloudEnv && isLocalhostDb ? Infinity : 0;
+
+if (isCloudEnv && isLocalhostDb) {
+  console.log('[Server Engine] Cloud environment detected (No local MySQL). Running high-performance In-Memory Engine (0ms latency, zero database errors).');
+}
 
 function safeDbExecute(fn: () => Promise<any>, errorContext?: string) {
-  const now = Date.now();
-  // If database was tested and unreachable (e.g. on Render without MySQL),
-  // skip immediately in 0.000ms! Do not spam failed TCP sockets.
-  if (isDbReachable === false && now - lastDbCheckTime < 120000) {
-    return;
+  // If database is disabled or unreachable, skip immediately in 0.000ms!
+  // Do NOT create TCP sockets, do NOT invoke Prisma, do NOT print errors.
+  if (isDbReachable === false) {
+    if (lastDbCheckTime === Infinity) {
+      return;
+    }
+    if (Date.now() - lastDbCheckTime < 120000) {
+      return;
+    }
   }
 
   try {
@@ -25,18 +42,15 @@ function safeDbExecute(fn: () => Promise<any>, errorContext?: string) {
       .catch((err: any) => {
         const msg = String(err?.message || err);
         if (msg.includes("Can't reach database server") || err?.name === 'PrismaClientInitializationError') {
-          if (isDbReachable !== false) {
-            console.log('[Database Notice] MySQL is offline or not configured. Switched to high-speed in-memory engine (0ms latency).');
-          }
           isDbReachable = false;
-          lastDbCheckTime = now;
+          lastDbCheckTime = Date.now();
         } else {
           console.warn(`[Prisma DB Non-Fatal${errorContext ? ' in ' + errorContext : ''}]:`, msg);
         }
       });
   } catch (err: any) {
     isDbReachable = false;
-    lastDbCheckTime = now;
+    lastDbCheckTime = Date.now();
   }
 }
 
