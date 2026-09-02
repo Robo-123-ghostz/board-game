@@ -86,6 +86,9 @@ export default function RoomPage() {
   const [playingCardId, setPlayingCardId] = useState<string | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [isEndingTurn, setIsEndingTurn] = useState(false);
+  const [optimisticDrawn, setOptimisticDrawn] = useState(false);
+  const [optimisticPlayed, setOptimisticPlayed] = useState(false);
+  const [optimisticTurnEnded, setOptimisticTurnEnded] = useState(false);
 
   const logEndRef = useRef<HTMLDivElement>(null);
   const prevRoundRef = useRef<number | null>(null);
@@ -96,15 +99,22 @@ export default function RoomPage() {
     setIsMuted(soundManager.getIsMuted());
   }, []);
 
-  // Current player info
+  // Reset optimistic flags when server advances turn or round
+  useEffect(() => {
+    setOptimisticDrawn(false);
+    setOptimisticPlayed(false);
+    setOptimisticTurnEnded(false);
+  }, [gameState?.currentPlayerId, gameState?.currentRound]);
+
+  // Current player info with 0ms optimistic updates
   const currentPlayer = gameState?.players?.find((p) => p.id === session?.playerId);
   const isHost = currentPlayer?.isHost || session?.isHost || false;
-  const isMyTurn = gameState?.currentPlayerId === session?.playerId;
-  const hasDrawn = isMyTurn && (gameState?.hasDrawn === true || gameState?.turnPhase !== 'DRAW');
-  const hasPlayedCard = isMyTurn && gameState?.hasPlayedCard === true;
-  const canDraw = isMyTurn && !hasDrawn && !isDrawing && !playingCardId && !isEndingTurn;
-  const canPlayCard = isMyTurn && hasDrawn && !hasPlayedCard && !playingCardId && !isEndingTurn;
-  const canEndTurn = isMyTurn && hasDrawn && hasPlayedCard && !isEndingTurn && !playingCardId;
+  const isMyTurn = gameState?.currentPlayerId === session?.playerId && !optimisticTurnEnded;
+  const hasDrawn = isMyTurn && (gameState?.hasDrawn === true || gameState?.turnPhase !== 'DRAW' || optimisticDrawn);
+  const hasPlayedCard = isMyTurn && (gameState?.hasPlayedCard === true || optimisticPlayed);
+  const canDraw = isMyTurn && !hasDrawn && !isDrawing;
+  const canPlayCard = isMyTurn && hasDrawn && !hasPlayedCard && !playingCardId;
+  const canEndTurn = isMyTurn && hasDrawn && hasPlayedCard && !isEndingTurn;
   const activeTurnPlayer = gameState?.players?.find((p) => p.id === gameState?.currentPlayerId);
   const otherPlayers = gameState?.players?.filter((p) => p.id !== session?.playerId) || [];
 
@@ -237,58 +247,73 @@ export default function RoomPage() {
     );
   };
 
-  // Play Card Handler with async safety
-  const handlePlayCard = async (cardId: string, cardPoints: number) => {
+  // Play Card Handler with instant optimistic feedback
+  const handlePlayCard = (cardId: string, cardPoints: number) => {
     if (playingCardId || !canPlayCard) return;
     setPlayingCardId(cardId);
+    setOptimisticPlayed(true); // Instant 0ms!
     setErrorMessage('');
     soundManager.play(cardPoints >= 0 ? 'score_up' : 'score_down');
-    try {
-      const res = await playCard(cardId, selectedTargetId);
-      if (!res.success && res.error) {
-        setErrorMessage(res.error);
-      }
-    } catch {
-      setErrorMessage('เกิดข้อผิดพลาดในการลงการ์ด');
-    } finally {
-      setPlayingCardId(null);
-    }
+    playCard(cardId, selectedTargetId)
+      .then((res) => {
+        if (!res.success && res.error) {
+          setOptimisticPlayed(false);
+          setErrorMessage(res.error);
+        }
+      })
+      .catch(() => {
+        setOptimisticPlayed(false);
+        setErrorMessage('เกิดข้อผิดพลาดในการลงการ์ด');
+      })
+      .finally(() => {
+        setPlayingCardId(null);
+      });
   };
 
-  // Draw Card Handler with async safety
-  const handleDrawCard = async () => {
+  // Draw Card Handler with instant optimistic feedback
+  const handleDrawCard = () => {
     if (isDrawing || !canDraw) return;
     setIsDrawing(true);
+    setOptimisticDrawn(true); // Instant 0ms!
     setErrorMessage('');
     soundManager.play('card_draw');
-    try {
-      const res = await sendGameAction('DRAW');
-      if (!res.success && res.error) {
-        setErrorMessage(res.error);
-      }
-    } catch {
-      setErrorMessage('เกิดข้อผิดพลาดในการจั่วการ์ด');
-    } finally {
-      setIsDrawing(false);
-    }
+    sendGameAction('DRAW')
+      .then((res) => {
+        if (!res.success && res.error) {
+          setOptimisticDrawn(false);
+          setErrorMessage(res.error);
+        }
+      })
+      .catch(() => {
+        setOptimisticDrawn(false);
+        setErrorMessage('เกิดข้อผิดพลาดในการจั่วการ์ด');
+      })
+      .finally(() => {
+        setIsDrawing(false);
+      });
   };
 
-  // End Turn Handler with async safety
-  const handleEndTurn = async () => {
+  // End Turn Handler with instant optimistic feedback
+  const handleEndTurn = () => {
     if (isEndingTurn || !canEndTurn) return;
     setIsEndingTurn(true);
+    setOptimisticTurnEnded(true); // Instant 0ms!
     setErrorMessage('');
     soundManager.play('card_discard');
-    try {
-      const res = await sendGameAction('END_TURN');
-      if (!res.success && res.error) {
-        setErrorMessage(res.error);
-      }
-    } catch {
-      setErrorMessage('เกิดข้อผิดพลาดในการจบเทิร์น');
-    } finally {
-      setIsEndingTurn(false);
-    }
+    sendGameAction('END_TURN')
+      .then((res) => {
+        if (!res.success && res.error) {
+          setOptimisticTurnEnded(false);
+          setErrorMessage(res.error);
+        }
+      })
+      .catch(() => {
+        setOptimisticTurnEnded(false);
+        setErrorMessage('เกิดข้อผิดพลาดในการจบเทิร์น');
+      })
+      .finally(() => {
+        setIsEndingTurn(false);
+      });
   };
 
   // Debounced Action Wrapper (Spam protection)
@@ -296,7 +321,7 @@ export default function RoomPage() {
     if (isActionBusy) return;
     setIsActionBusy(true);
     fn();
-    setTimeout(() => setIsActionBusy(false), 400);
+    setTimeout(() => setIsActionBusy(false), 80);
   };
 
   // Computations
