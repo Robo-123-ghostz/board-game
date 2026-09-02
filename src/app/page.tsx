@@ -47,6 +47,7 @@ export default function HomePage() {
   const [isDiabetesKnowledgeModalOpen, setIsDiabetesKnowledgeModalOpen] = useState(false);
   const [inputUrl, setInputUrl] = useState(customSocketUrl || '');
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [mascotError, setMascotError] = useState(false);
 
   const handleOpenSettings = () => {
     setInputUrl(customSocketUrl || activeServerUrl || '');
@@ -395,17 +396,88 @@ export default function HomePage() {
 
             {/* Mascot Character on Right (3 Cols) */}
             <div className="lg:col-span-3 flex items-center justify-center relative">
-              <div className="relative w-36 h-36 sm:w-44 sm:h-44 animate-float">
+              <div className="relative w-36 h-36 sm:w-44 sm:h-44 animate-float flex items-center justify-center">
                 {/* Mascot Glow Aura */}
                 <div className="absolute inset-0 bg-gradient-to-tr from-purple-500/30 to-cyan-400/30 rounded-full blur-2xl -z-10" />
-                <Image
-                  src="/images/mascot.png"
-                  alt="มาสคอตน้องหยดน้ำผู้พิชิตเบาหวาน"
-                  width={180}
-                  height={180}
-                  priority
-                  className="object-contain drop-shadow-[0_15px_25px_rgba(168,85,247,0.4)]"
-                />
+                {!mascotError ? (
+                  <Image
+                    src="/images/mascot.png"
+                    alt="มาสคอตน้องหยดน้ำผู้พิชิตเบาหวาน"
+                    width={180}
+                    height={180}
+                    priority
+                    onError={() => setMascotError(true)}
+                    className="object-contain drop-shadow-[0_15px_25px_rgba(168,85,247,0.4)]"
+                  />
+                ) : (
+                  /* Cute Vector Mascot Fallback */
+                  <div className="relative w-36 h-36 sm:w-40 sm:h-40 flex items-center justify-center drop-shadow-[0_15px_25px_rgba(6,182,212,0.45)]">
+                    <svg viewBox="0 0 200 220" className="w-full h-full">
+                      <defs>
+                        <linearGradient id="waterDropGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#38bdf8" />
+                          <stop offset="50%" stopColor="#06b6d4" />
+                          <stop offset="100%" stopColor="#2563eb" />
+                        </linearGradient>
+                        <linearGradient id="crownGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stopColor="#fde047" />
+                          <stop offset="100%" stopColor="#eab308" />
+                        </linearGradient>
+                        <radialGradient id="highlightGrad" cx="30%" cy="30%" r="40%">
+                          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.8" />
+                          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+                        </radialGradient>
+                      </defs>
+                      {/* Crown */}
+                      <path
+                        d="M80,35 L88,15 L100,28 L112,15 L120,35 Z"
+                        fill="url(#crownGrad)"
+                        stroke="#ca8a04"
+                        strokeWidth="2"
+                        strokeLinejoin="round"
+                      />
+                      <circle cx="88" cy="15" r="3" fill="#fef08a" />
+                      <circle cx="100" cy="28" r="3" fill="#fef08a" />
+                      <circle cx="112" cy="15" r="3" fill="#fef08a" />
+
+                      {/* Drop Body */}
+                      <path
+                        d="M100,25 C100,25 40,110 40,150 C40,185 67,210 100,210 C133,210 160,185 160,150 C160,110 100,25 100,25 Z"
+                        fill="url(#waterDropGrad)"
+                      />
+                      {/* Body Highlight */}
+                      <ellipse cx="78" cy="120" rx="14" ry="24" transform="rotate(-25 78 120)" fill="url(#highlightGrad)" />
+
+                      {/* Eyes */}
+                      <ellipse cx="82" cy="145" rx="7" ry="10" fill="#0f172a" />
+                      <ellipse cx="118" cy="145" rx="7" ry="10" fill="#0f172a" />
+                      {/* Eye Highlights */}
+                      <circle cx="80" cy="142" r="3.5" fill="#ffffff" />
+                      <circle cx="84" cy="148" r="1.5" fill="#ffffff" />
+                      <circle cx="116" cy="142" r="3.5" fill="#ffffff" />
+                      <circle cx="120" cy="148" r="1.5" fill="#ffffff" />
+
+                      {/* Rosy Cheeks */}
+                      <circle cx="70" cy="158" r="7" fill="#fb7185" opacity="0.6" />
+                      <circle cx="130" cy="158" r="7" fill="#fb7185" opacity="0.6" />
+
+                      {/* Happy Smile */}
+                      <path
+                        d="M92,156 Q100,166 108,156"
+                        fill="none"
+                        stroke="#0f172a"
+                        strokeWidth="3.5"
+                        strokeLinecap="round"
+                      />
+
+                      {/* Sparkles */}
+                      <path
+                        d="M150,85 Q158,85 158,77 Q158,85 166,85 Q158,85 158,93 Q158,85 150,85 Z"
+                        fill="#fef08a"
+                      />
+                    </svg>
+                  </div>
+                )}
               </div>
             </div>
 

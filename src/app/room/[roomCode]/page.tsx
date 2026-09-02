@@ -99,8 +99,10 @@ export default function RoomPage() {
     setIsMuted(soundManager.getIsMuted());
   }, []);
 
-  // Reset optimistic flags when server advances turn or round
+  // Reset optimistic flags and loading states when server advances turn or round
   useEffect(() => {
+    setIsEndingTurn(false);
+    setIsDrawing(false);
     setOptimisticDrawn(false);
     setOptimisticPlayed(false);
     setOptimisticTurnEnded(false);
@@ -1166,10 +1168,15 @@ export default function RoomPage() {
                   }`}
                   title={hasDrawn ? 'คุณจั่วการ์ดในเทิร์นนี้เรียบร้อยแล้ว' : 'กดเพื่อจั่วการ์ด'}
                 >
-                  {isDrawing ? (
+                  {isDrawing && isMyTurn ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin text-teal-300" />
                       <span>กำลังจั่วการ์ด...</span>
+                    </>
+                  ) : !isMyTurn ? (
+                    <>
+                      <Sparkles className="w-5 h-5 opacity-40" />
+                      <span>🃏 จั่วการ์ด (รอถึงเทิร์น)</span>
                     </>
                   ) : (
                     <>
@@ -1177,7 +1184,7 @@ export default function RoomPage() {
                       {hasDrawn ? (
                         <span>🃏 จั่วการ์ดแล้ว ✅</span>
                       ) : (
-                        <span>🃏 จั่วการ์ด {canDraw ? '(กดเพื่อจั่ว)' : ''}</span>
+                        <span>🃏 จั่วการ์ด (กดเพื่อจั่ว)</span>
                       )}
                     </>
                   )}
@@ -1185,27 +1192,36 @@ export default function RoomPage() {
 
                 {/* 2. END TURN / SKIP BUTTON */}
                 <button
-                  disabled={!canEndTurn || isEndingTurn}
+                  disabled={!canEndTurn || isEndingTurn || !isMyTurn}
                   onClick={() => handleEndTurn()}
                   className={`min-h-[54px] rounded-2xl text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                    isEndingTurn
+                    isEndingTurn && isMyTurn
                       ? 'bg-purple-900/80 text-purple-200 border border-purple-400 ring-2 ring-purple-400 animate-pulse'
+                      : !isMyTurn
+                      ? 'opacity-60 cursor-not-allowed bg-[#0b0e2b] text-amber-300 border border-amber-500/30'
                       : canEndTurn
                       ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white shadow-lg shadow-purple-500/40 ring-2 ring-purple-400 active:scale-98'
                       : 'opacity-40 grayscale cursor-not-allowed bg-slate-900 text-slate-500 border border-slate-800'
                   }`}
                   title={
-                    !hasDrawn
+                    !isMyTurn
+                      ? `กำลังรอ ${activeTurnPlayer?.name || 'บอท'} เล่น...`
+                      : !hasDrawn
                       ? 'ต้องจั่วการ์ดก่อน จึงจะสามารถจบเทิร์นได้'
                       : !hasPlayedCard
                       ? 'ต้องลงการ์ดอย่างน้อย 1 ใบก่อน จึงจะสามารถจบเทิร์นได้'
                       : 'จบเทิร์นและส่งต่อให้ผู้เล่นคนถัดไป'
                   }
                 >
-                  {isEndingTurn ? (
+                  {isEndingTurn && isMyTurn ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin text-purple-300" />
                       <span>กำลังส่งต่อเทิร์น...</span>
+                    </>
+                  ) : !isMyTurn ? (
+                    <>
+                      <Clock className="w-5 h-5 text-amber-400 animate-pulse" />
+                      <span>⏳ รอ {activeTurnPlayer?.name || 'บอท'} เล่น...</span>
                     </>
                   ) : (
                     <>
