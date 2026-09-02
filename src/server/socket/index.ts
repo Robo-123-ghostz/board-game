@@ -16,8 +16,13 @@ export function initializeSocketServer(httpServer: HttpServer) {
 
     // Helper to broadcast game:state & room:updated
     const broadcastGameState = (roomCode: string, game: any) => {
-      io.to(roomCode).emit('game:state', game);
-      io.to(roomCode).emit('room:updated', game);
+      const code = roomCode.toUpperCase().trim();
+      io.to(code).emit('game:state', game);
+      io.to(code).emit('room:updated', game);
+      io.to(code).emit('room-updated', game);
+      socket.emit('game:state', game);
+      socket.emit('room:updated', game);
+      socket.emit('room-updated', game);
     };
 
     // Helper to emit game:error
@@ -58,19 +63,20 @@ export function initializeSocketServer(httpServer: HttpServer) {
       callback?: any
     ) => {
       try {
-        const result = await serverGameEngine.joinRoom(roomCode, playerName, socket.id);
+        const code = roomCode.toUpperCase().trim();
+        const result = await serverGameEngine.joinRoom(code, playerName, socket.id);
 
-        if (!result.success || !result.game || !result.player) {
+        if (!result.success || !result.game) {
           return emitError(callback, result.error || 'ไม่สามารถเข้าร่วมห้องได้');
         }
 
-        socket.join(result.game.roomCode);
-        broadcastGameState(result.game.roomCode, result.game);
+        socket.join(code);
+        broadcastGameState(code, result.game);
 
         if (callback) {
           callback({
             success: true,
-            roomCode: result.game.roomCode,
+            roomCode: code,
             player: result.player,
             game: result.game,
             room: result.game,
@@ -86,12 +92,13 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, playerId }: { roomCode: string; playerId: string },
       callback?: any
     ) => {
-      const game = serverGameEngine.toggleReady(roomCode, playerId);
-      if (game) {
-        broadcastGameState(roomCode, game);
-        if (callback) callback({ success: true, game });
+      const code = roomCode.toUpperCase().trim();
+      const updatedGame = serverGameEngine.toggleReady(code, playerId);
+      if (updatedGame) {
+        broadcastGameState(code, updatedGame);
+        if (callback) callback({ success: true, game: updatedGame, room: updatedGame });
       } else {
-        emitError(callback, 'ไม่พบห้องเกม');
+        emitError(callback, 'ไม่พบห้องหรือผู้เล่น');
       }
     };
 
@@ -100,13 +107,31 @@ export function initializeSocketServer(httpServer: HttpServer) {
       { roomCode, hostPlayerId, maxRounds }: { roomCode: string; hostPlayerId: string; maxRounds: number },
       callback?: any
     ) => {
-      const result = serverGameEngine.setMaxRounds(roomCode, hostPlayerId, maxRounds);
+      const code = roomCode.toUpperCase().trim();
+      const result = serverGameEngine.setMaxRounds(code, hostPlayerId, maxRounds);
       if (!result.success || !result.game) {
         return emitError(callback, result.error || 'ไม่สามารถตั้งจำนวนรอบได้');
       }
 
-      broadcastGameState(roomCode, result.game);
+      broadcastGameState(code, result.game);
       if (callback) callback({ success: true, game: result.game });
+    };
+
+    // Event: room:add-bot
+    const handleRoomAddBot = async (
+      { roomCode, hostPlayerId }: { roomCode: string; hostPlayerId: string },
+      callback?: any
+    ) => {
+      console.log(`[Socket Server] Received room:add-bot for Room ${roomCode} from Host ${hostPlayerId}`);
+      const code = roomCode.toUpperCase().trim();
+      const result = await serverGameEngine.addBot(code, hostPlayerId);
+      if (!result.success || !result.game) {
+        console.warn(`[Socket Server] Failed to add bot:`, result.error);
+        return emitError(callback, result.error || 'ไม่สามารถเพิ่ม Bot ได้');
+      }
+
+      broadcastGameState(code, result.game);
+      if (callback) callback({ success: true, game: result.game, bot: result.bot });
     };
 
     // Event: game:start
@@ -122,6 +147,12 @@ export function initializeSocketServer(httpServer: HttpServer) {
       broadcastGameState(roomCode, result.game);
       io.to(roomCode).emit('game-started', { room: result.game, game: result.game });
       if (callback) callback({ success: true, game: result.game });
+
+      // If initial player is bot, trigger bot turn
+      const firstPlayer = result.game.players.find((p) => p.id === result.game?.currentPlayerId);
+      if (firstPlayer && firstPlayer.isBot) {
+        serverGameEngine.executeBotTurn(roomCode, firstPlayer.id, (g) => broadcastGameState(roomCode, g));
+      }
     };
 
     // Event: game:play-card
@@ -204,6 +235,13 @@ export function initializeSocketServer(httpServer: HttpServer) {
 
       broadcastGameState(roomCode, result.game);
       if (callback) callback({ success: true, game: result.game });
+
+      if (actionType === 'END_TURN') {
+        const nextPlayer = result.game.players.find((p) => p.id === result.game?.currentPlayerId);
+        if (nextPlayer && nextPlayer.isBot && result.game.status === 'PLAYING') {
+          serverGameEngine.executeBotTurn(roomCode, nextPlayer.id, (g) => broadcastGameState(roomCode, g));
+        }
+      }
     };
 
     // Event: player:reconnect
@@ -256,6 +294,8 @@ export function initializeSocketServer(httpServer: HttpServer) {
 
     socket.on('room:set-max-rounds', handleSetMaxRounds);
     socket.on('set-max-rounds', handleSetMaxRounds);
+    socket.on('room:add-bot', handleRoomAddBot);
+    socket.on('add-bot', handleRoomAddBot);
     socket.on('game:start', handleGameStart);
     socket.on('start-game', handleGameStart);
 

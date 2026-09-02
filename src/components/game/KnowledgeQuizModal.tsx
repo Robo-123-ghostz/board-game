@@ -35,10 +35,10 @@ export function KnowledgeQuizModal({
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.9, opacity: 0, y: 20 }}
           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="glass-panel max-w-xl w-full p-6 rounded-3xl border border-indigo-500/50 shadow-2xl space-y-5 bg-slate-950/95"
+          className="max-w-xl w-full p-6 rounded-3xl border border-indigo-500/40 shadow-2xl space-y-5 bg-[#0d1130] text-slate-100"
         >
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+          <div className="flex items-center justify-between border-b border-indigo-900/80 pb-4">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-2xl bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
                 <BookOpen className="w-6 h-6 text-indigo-400" />
@@ -46,12 +46,12 @@ export function KnowledgeQuizModal({
               <div>
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <span>📚 การ์ดความรู้เบาหวาน</span>
-                  <span className="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 px-2 py-0.5 rounded-full">
-                    +5 คะแนน
+                  <span className="text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 px-2.5 py-0.5 rounded-full font-bold">
+                    ตอบถูก +5 คะแนน (ตอบผิด +0)
                   </span>
                 </h3>
                 <p className="text-xs text-slate-400">
-                  {isMyQuiz ? 'ตอบคำถามเพื่อรับคะแนนโบนัส!' : 'กำลังรอผู้เล่นในเทิร์นตอบคำถาม'}
+                  {isMyQuiz ? 'เลือกคำตอบที่ถูกต้องเพื่อรับคะแนนโบนัส +5' : 'กำลังรอผู้เล่นในเทิร์นตอบคำถาม'}
                 </p>
               </div>
             </div>
@@ -140,7 +140,7 @@ export function KnowledgeQuizModal({
                   <XCircle className="w-7 h-7 text-rose-400 shrink-0 mt-0.5" />
                   <div>
                     <div className="font-extrabold text-base text-rose-300">
-                      ❌ ยังไม่ถูกต้อง (+0 คะแนน)
+                      ❌ ยังไม่ถูกต้อง (+0 คะแนน ไม่ได้รับคะแนน)
                     </div>
                     <p className="text-xs text-slate-300 mt-1 leading-relaxed">
                       {quiz.explanation}

@@ -1,6 +1,6 @@
 import { Card, EngineGameState, EnginePlayer, FinalStanding, LogEntry, TurnPhase } from '@/types/game';
-import { createStarterDeck, drawCardFromDeck } from './cardDeck';
-import { getRandomKnowledgeQuestionPayload, evaluateKnowledgeAnswer } from './knowledgeStore';
+import { createStarterDeck, drawCardFromDeck, shuffleDeck } from './cardDeck';
+import { getKnowledgeQuestionPayloadByCard, getRandomKnowledgeQuestionPayload, evaluateKnowledgeAnswer } from './knowledgeStore';
 import { prisma } from '@/lib/prisma';
 
 class ServerGameEngine {
@@ -82,13 +82,13 @@ class ServerGameEngine {
           name: `ห้องของ ${hostName.trim()}`,
           hostId: playerId,
           maxPlayers: 6,
+          playerCount: 1,
           status: 'LOBBY',
           players: {
             create: {
               id: playerId,
               socketId,
               name: hostName.trim(),
-              isHost: true,
               status: 'READY',
               health: 100,
               bloodSugar: 100,
@@ -208,7 +208,6 @@ class ServerGameEngine {
             id: playerId,
             socketId,
             name: cleanName,
-            isHost: false,
             status: 'IDLE',
             health: 100,
             bloodSugar: 100,
@@ -216,7 +215,11 @@ class ServerGameEngine {
             roomId: dbRoom.id,
           },
         });
-        console.log(`[Prisma DB] Successfully inserted Player ${cleanName} into Room ${code} in MySQL!`);
+        await prisma.room.update({
+          where: { id: dbRoom.id },
+          data: { playerCount: game.players.length },
+        });
+        console.log(`[Prisma DB] Successfully inserted Player ${cleanName} into Room ${code} (Total: ${game.players.length}) in MySQL!`);
       }
     } catch (dbErr) {
       console.error('[Prisma DB Error] Failed to insert player into MySQL:', dbErr);
@@ -321,17 +324,29 @@ class ServerGameEngine {
       return { success: false, error: 'ผู้เล่นทุกคนต้องกดพร้อมก่อนเริ่มเกม' };
     }
 
-    // Create & Shuffle Starter Deck (Fisher-Yates shuffled)
+    // Create Starter Deck (100 cards)
     const fullDeck = createStarterDeck();
 
-    // Deal 4 cards to each player from shuffled deck & set score = 100
+    // Separate non-KNOWLEDGE cards for initial dealing so all 10 question cards remain in the deck to be drawn!
+    const nonKnowledgeCards: Card[] = [];
+    const questionCards: Card[] = [];
+
+    fullDeck.forEach((card) => {
+      if (card.type !== 'KNOWLEDGE') {
+        nonKnowledgeCards.push(card);
+      } else {
+        questionCards.push(card);
+      }
+    });
+
+    // Deal 4 non-KNOWLEDGE cards to each player
     game.players.forEach((player) => {
       player.score = 100;
       player.health = 100;
       player.bloodSugar = 100;
       player.knowledgePoints = 0;
       player.isReady = true;
-      player.hand = fullDeck.splice(0, 4); // Deal 4 cards
+      player.hand = nonKnowledgeCards.splice(0, 4); // Deal 4 cards
       player.handCount = player.hand.length;
 
       console.log(
@@ -339,9 +354,11 @@ class ServerGameEngine {
       );
     });
 
-    game.deck = fullDeck;
-    game.deckCount = fullDeck.length;
+    // Combine remaining action cards with all question cards and shuffle thoroughly
+    game.deck = shuffleDeck([...nonKnowledgeCards, ...questionCards]);
+    game.deckCount = game.deck.length;
     game.discardPile = [];
+    game.usedQuestionIds = [];
 
     // Run Server-side No Duplicate Card Validation
     this.validateNoDuplicateCards(game);
@@ -351,6 +368,8 @@ class ServerGameEngine {
     game.currentRound = 1;
     game.currentPlayerId = game.players[0].id;
     game.turnPhase = 'DRAW';
+    game.hasDrawn = false;
+    game.hasPlayedCard = false;
 
     game.gameLog.push({
       id: `log_${Date.now()}_start`,
@@ -366,14 +385,13 @@ class ServerGameEngine {
       if (dbRoom) {
         await prisma.room.update({
           where: { id: dbRoom.id },
-          data: { status: 'PLAYING' },
+          data: { status: 'PLAYING', playerCount: game.players.length },
         });
         await prisma.game.create({
           data: {
             roomId: dbRoom.id,
             status: 'IN_PROGRESS',
             turnNumber: 1,
-            turnTimeLimit: 30,
             currentTurnPlayerId: game.currentPlayerId,
             logs: {
               create: {
@@ -449,8 +467,8 @@ class ServerGameEngine {
       return { success: false, error: 'ยังไม่ถึงเทิร์นของคุณ' };
     }
 
-    if (game.turnPhase !== 'DRAW') {
-      return { success: false, error: 'ไม่ได้อยู่ในช่วงจั่วการ์ด (DRAW)' };
+    if (game.hasDrawn) {
+      return { success: false, error: 'คุณได้จั่วการ์ดในเทิร์นนี้ไปแล้ว' };
     }
 
     const player = game.players.find((p) => p.id === playerId);
@@ -478,13 +496,13 @@ class ServerGameEngine {
     game.deck = newDeck;
     game.deckCount = newDeck.length;
     game.discardPile = newDiscardPile;
+    game.hasDrawn = true;
 
-    player.hand.push(drawnCard);
-    player.handCount = player.hand.length;
-
-    // Check if drawn card is a KNOWLEDGE card ➔ Trigger Knowledge Quiz!
+    // Check if drawn card is KNOWLEDGE (Question card)
     if (drawnCard.type === 'KNOWLEDGE') {
-      const qPayload = getRandomKnowledgeQuestionPayload();
+      const qPayload = getKnowledgeQuestionPayloadByCard(drawnCard.id, game.usedQuestionIds || []);
+      game.usedQuestionIds = [...(game.usedQuestionIds || []), qPayload.questionId];
+
       game.activeQuiz = {
         playerId: player.id,
         questionId: qPayload.questionId,
@@ -492,15 +510,32 @@ class ServerGameEngine {
         options: qPayload.options,
         pointsBonus: qPayload.pointsBonus,
       };
+
+      // The question card was drawn and is resolved directly into discardPile
+      // It will NEVER be in the deck again!
+      game.discardPile.push(drawnCard);
+      game.hasPlayedCard = true; // Drawing & answering fulfills card action
+      game.turnPhase = 'DISCARD';
+
+      game.gameLog.push({
+        id: `log_${Date.now()}_draw_quiz`,
+        message: `📘 ${player.name} จั่วได้ [${drawnCard.name}] ➔ เปิดคำถามความรู้ทันที! (การ์ดนี้จะไม่กลับเข้ากองอีก)`,
+        timestamp: new Date().toISOString(),
+        type: 'ACTION',
+      });
+    } else {
+      player.hand.push(drawnCard);
+      player.handCount = player.hand.length;
+
+      game.turnPhase = 'ACTION';
+      game.gameLog.push({
+        id: `log_${Date.now()}_draw`,
+        message: `${player.name} จั่วการ์ด 1 ใบ`,
+        timestamp: new Date().toISOString(),
+        type: 'ACTION',
+      });
     }
 
-    game.turnPhase = 'ACTION';
-    game.gameLog.push({
-      id: `log_${Date.now()}_draw`,
-      message: `${player.name} จั่วการ์ด 1 ใบ${drawnCard.type === 'KNOWLEDGE' ? ' (การ์ดความรู้! 📚)' : ''}`,
-      timestamp: new Date().toISOString(),
-      type: 'ACTION',
-    });
     game.updatedAt = new Date().toISOString();
 
     console.log(
@@ -531,8 +566,12 @@ class ServerGameEngine {
       return { success: false, error: 'ยังไม่ถึงเทิร์นของคุณ' };
     }
 
-    if (game.turnPhase !== 'ACTION') {
-      return { success: false, error: 'ต้องอยู่ในช่วง ACTION เพื่อเล่นการ์ด' };
+    if (!game.hasDrawn) {
+      return { success: false, error: 'คุณต้องจั่วการ์ดก่อน จึงจะสามารถลงการ์ดได้' };
+    }
+
+    if (game.hasPlayedCard) {
+      return { success: false, error: 'คุณลงการ์ดในเทิร์นนี้เรียบร้อยแล้ว กรุณากดจบเทิร์น' };
     }
 
     const player = game.players.find((p) => p.id === playerId);
@@ -548,7 +587,9 @@ class ServerGameEngine {
 
     // If KNOWLEDGE card played ➔ Trigger Knowledge Quiz!
     if (playedCard.type === 'KNOWLEDGE') {
-      const qPayload = getRandomKnowledgeQuestionPayload();
+      const qPayload = getKnowledgeQuestionPayloadByCard(playedCard.id, game.usedQuestionIds || []);
+      game.usedQuestionIds = [...(game.usedQuestionIds || []), qPayload.questionId];
+
       game.activeQuiz = {
         playerId: player.id,
         questionId: qPayload.questionId,
@@ -556,38 +597,16 @@ class ServerGameEngine {
         options: qPayload.options,
         pointsBonus: qPayload.pointsBonus,
       };
-    }
 
-    // Apply Data-Driven Card Effect
-    const targetType = playedCard.effect?.target || 'SELF';
-    const pointsDelta = playedCard.points;
-
-    if (targetType === 'ALL') {
-      // Effect affects all players in the room
-      game.players.forEach((p) => {
-        p.score += pointsDelta;
-      });
-      const deltaSign = pointsDelta >= 0 ? `+${pointsDelta}` : `${pointsDelta}`;
       game.gameLog.push({
         id: `log_${Date.now()}_play`,
-        message: `${player.name} เล่นการ์ด [${playedCard.name}] (ประเภท ${playedCard.type}) ➔ ส่งผลต่อทุกคน (${deltaSign} คะแนน)`,
+        message: `${player.name} เล่นการ์ดความรู้ [${playedCard.name}] ➔ กำลังตอบคำถามควิซเพื่อรับคะแนน... (การ์ดนี้จะไม่กลับเข้ากองอีก)`,
         timestamp: new Date().toISOString(),
         type: 'ACTION',
       });
-    } else if (targetType === 'OTHER' && targetPlayerId) {
-      const targetPlayer = game.players.find((p) => p.id === targetPlayerId);
-      if (targetPlayer) {
-        targetPlayer.score += pointsDelta;
-        const deltaSign = pointsDelta >= 0 ? `+${pointsDelta}` : `${pointsDelta}`;
-        game.gameLog.push({
-          id: `log_${Date.now()}_play`,
-          message: `${player.name} เล่นการ์ด [${playedCard.name}] ใส่ ${targetPlayer.name} ➔ คะแนน (${deltaSign}) ➔ คะแนนใหม่: ${targetPlayer.score}`,
-          timestamp: new Date().toISOString(),
-          type: 'ACTION',
-        });
-      }
     } else {
-      // Default: SELF
+      // All other cards affect ONLY the active player (Self-only)
+      const pointsDelta = playedCard.points;
       player.score += pointsDelta;
       const deltaSign = pointsDelta >= 0 ? `+${pointsDelta}` : `${pointsDelta}`;
       game.gameLog.push({
@@ -600,10 +619,37 @@ class ServerGameEngine {
 
     // Move played card to discard pile
     game.discardPile.push(playedCard);
+    game.hasPlayedCard = true;
 
     // Auto advance phase to DISCARD or ALLOW END_TURN
     game.turnPhase = 'DISCARD';
     game.updatedAt = new Date().toISOString();
+
+    // Persist player score and log to MySQL via Prisma
+    try {
+      prisma.player.update({
+        where: { id: player.id },
+        data: { bloodSugar: player.score },
+      }).catch(() => {});
+
+      prisma.room.findUnique({ where: { code } }).then((dbRoom) => {
+        if (dbRoom) {
+          prisma.game.findFirst({ where: { roomId: dbRoom.id }, orderBy: { createdAt: 'desc' } }).then((dbGame) => {
+            if (dbGame) {
+              prisma.gameLog.create({
+                data: {
+                  gameId: dbGame.id,
+                  message: `${player.name} เล่นการ์ด [${playedCard.name}] ➔ คะแนนใหม่: ${player.score}`,
+                  type: 'ACTION',
+                },
+              }).catch(() => {});
+            }
+          });
+        }
+      });
+    } catch (dbErr) {
+      console.error('[Prisma DB Error] in playCard:', dbErr);
+    }
 
     console.log(`[PLAY] Player: ${player.name} Card: ${playedCard.id}`);
     this.validateNoDuplicateCards(game);
@@ -630,6 +676,10 @@ class ServerGameEngine {
       return { success: false, error: 'ยังไม่ถึงเทิร์นของคุณ' };
     }
 
+    if (game.turnPhase === 'DRAW') {
+      return { success: false, error: 'คุณต้องจั่วการ์ดก่อน จึงจะสามารถทิ้งการ์ดได้' };
+    }
+
     const player = game.players.find((p) => p.id === playerId);
     if (!player) return { success: false, error: 'ไม่พบผู้เล่น' };
 
@@ -642,6 +692,8 @@ class ServerGameEngine {
     player.handCount = player.hand.length;
 
     game.discardPile.push(discardedCard);
+    game.hasPlayedCard = true;
+    game.turnPhase = 'DISCARD';
 
     game.gameLog.push({
       id: `log_${Date.now()}_discard`,
@@ -675,6 +727,14 @@ class ServerGameEngine {
       return { success: false, error: 'ยังไม่ถึงเทิร์นของคุณ' };
     }
 
+    if (game.turnPhase === 'DRAW' || !game.hasDrawn) {
+      return { success: false, error: 'คุณต้องจั่วการ์ดก่อน จึงจะสามารถจบเทิร์นได้' };
+    }
+
+    if (!game.hasPlayedCard) {
+      return { success: false, error: 'คุณต้องลงการ์ดอย่างน้อย 1 ใบก่อน จึงจะสามารถจบเทิร์นได้' };
+    }
+
     const currentPlayer = game.players.find((p) => p.id === playerId);
     const activePlayers = game.players.filter((p) => p.connected);
 
@@ -703,6 +763,8 @@ class ServerGameEngine {
     const nextPlayer = game.players[nextIndex];
     game.currentPlayerId = nextPlayer.id;
     game.turnPhase = 'DRAW';
+    game.hasDrawn = false;
+    game.hasPlayedCard = false;
 
     game.gameLog.push({
       id: `log_${Date.now()}_endturn`,
@@ -712,6 +774,28 @@ class ServerGameEngine {
     });
 
     game.updatedAt = new Date().toISOString();
+
+    // Persist turn update to MySQL via Prisma
+    try {
+      prisma.room.findUnique({ where: { code } }).then((dbRoom) => {
+        if (dbRoom) {
+          prisma.game.findFirst({ where: { roomId: dbRoom.id }, orderBy: { createdAt: 'desc' } }).then((dbGame) => {
+            if (dbGame) {
+              prisma.game.update({
+                where: { id: dbGame.id },
+                data: {
+                  currentTurnPlayerId: game.currentPlayerId,
+                  turnNumber: game.currentRound,
+                },
+              }).catch(() => {});
+            }
+          });
+        }
+      });
+    } catch (dbErr) {
+      console.error('[Prisma DB Error] in endTurn:', dbErr);
+    }
+
     return { success: true, game };
   }
 
@@ -742,9 +826,10 @@ class ServerGameEngine {
 
     if (evalResult.isCorrect) {
       player.score += evalResult.pointsBonus;
+      player.knowledgePoints = (player.knowledgePoints || 0) + evalResult.pointsBonus;
       game.gameLog.push({
         id: `log_${Date.now()}_quiz`,
-        message: `🎉 ${player.name} ตอบการ์ดความรู้ถูกต้อง! (+${evalResult.pointsBonus} คะแนน) ➔ คะแนนใหม่: ${player.score}`,
+        message: `🎉 ${player.name} ตอบการ์ดความรู้ถูกต้อง! (+${evalResult.pointsBonus} คะแนน) ➔ คะแนนใหม่: ${player.score} (โบนัสสะสม: ${player.knowledgePoints} แต้ม)`,
         timestamp: new Date().toISOString(),
         type: 'ACTION',
       });
@@ -763,6 +848,16 @@ class ServerGameEngine {
     game.activeQuiz.correctIndex = evalResult.correctIndex;
     game.activeQuiz.explanation = evalResult.explanation;
     game.updatedAt = new Date().toISOString();
+
+    // Persist player score to MySQL via Prisma
+    try {
+      prisma.player.update({
+        where: { id: player.id },
+        data: { bloodSugar: player.score, knowledgePoints: player.knowledgePoints },
+      }).catch(() => {});
+    } catch (dbErr) {
+      console.error('[Prisma DB Error] in submitKnowledgeAnswer:', dbErr);
+    }
 
     return {
       success: true,
@@ -842,6 +937,7 @@ class ServerGameEngine {
         playerId: p.id,
         name: p.name,
         score: p.score,
+        knowledgePoints: p.knowledgePoints || 0,
         distanceFrom100: distance,
         rank: 1,
         isWinner: false,
@@ -849,26 +945,84 @@ class ServerGameEngine {
     });
 
     // Sort by distanceFrom100 ascending (closest to 100 wins)
-    standings.sort((a, b) => a.distanceFrom100 - b.distanceFrom100);
-
-    // Assign ranks
-    standings.forEach((s, idx) => {
-      s.rank = idx + 1;
-      if (idx === 0) s.isWinner = true;
+    // If distance is equal, keep same scores together
+    standings.sort((a, b) => {
+      if (a.distanceFrom100 !== b.distanceFrom100) {
+        return a.distanceFrom100 - b.distanceFrom100;
+      }
+      return b.score - a.score;
     });
 
-    const winner = standings[0];
-    game.winnerId = winner?.playerId;
-    game.winnerName = winner?.name;
+    // Assign ranks: players with equal distance/score share the exact same rank!
+    let currentRank = 1;
+    standings.forEach((s, idx) => {
+      if (idx === 0) {
+        s.rank = 1;
+      } else {
+        const prev = standings[idx - 1];
+        if (s.distanceFrom100 === prev.distanceFrom100) {
+          s.rank = prev.rank;
+        } else {
+          currentRank++;
+          s.rank = currentRank;
+        }
+      }
+      if (s.rank === 1) {
+        s.isWinner = true;
+      }
+    });
+
+    const winners = standings.filter((s) => s.rank === 1);
+    game.winnerId = winners.map((w) => w.playerId).join(', ');
+    game.winnerName = winners.map((w) => w.name).join(', ');
     game.finalStandings = standings;
+
+    const winnerMsg = winners.length > 1
+      ? `🏆 การแข่งขันจบลงแล้ว! มีผู้ชนะเลิศร่วมกัน ${winners.length} คน คือ ${winners.map((w) => w.name).join(' และ ')} (คะแนน: ${winners[0].score}, ส่วนต่างจาก 100 คือ ${winners[0].distanceFrom100})`
+      : `🏆 การแข่งขันจบลงแล้ว! ผู้ชนะเลิศคือ ${winners[0].name} (คะแนน: ${winners[0].score}, ส่วนต่างจาก 100 คือ ${winners[0].distanceFrom100})`;
 
     game.gameLog.push({
       id: `log_${Date.now()}_finish`,
-      message: `🏆 การแข่งขันจบลงแล้ว! ผู้ชนะเลิศคือ ${winner.name} (คะแนน: ${winner.score}, ส่วนต่างจาก 100 คือ ${winner.distanceFrom100})`,
+      message: winnerMsg,
       timestamp: new Date().toISOString(),
       type: 'SYSTEM',
     });
     game.updatedAt = new Date().toISOString();
+
+    // Persist finish state and all players' final scores & knowledgePoints to MySQL via Prisma
+    try {
+      const code = game.roomCode;
+      prisma.room.findUnique({ where: { code } }).then((dbRoom) => {
+        if (dbRoom) {
+          prisma.room.update({
+            where: { id: dbRoom.id },
+            data: { status: 'FINISHED' },
+          }).catch(() => {});
+
+          prisma.game.findFirst({ where: { roomId: dbRoom.id }, orderBy: { createdAt: 'desc' } }).then((dbGame) => {
+            if (dbGame) {
+              prisma.game.update({
+                where: { id: dbGame.id },
+                data: { status: 'ENDED' },
+              }).catch(() => {});
+            }
+          });
+        }
+      });
+
+      // Update final bloodSugar and knowledgePoints for every player in database
+      for (const p of game.players) {
+        prisma.player.update({
+          where: { id: p.id },
+          data: {
+            bloodSugar: p.score,
+            knowledgePoints: p.knowledgePoints || 0,
+          },
+        }).catch(() => {});
+      }
+    } catch (dbErr) {
+      console.error('[Prisma DB Error] in finishGame:', dbErr);
+    }
 
     return { success: true, game };
   }
@@ -930,9 +1084,18 @@ class ServerGameEngine {
       type: 'WARNING',
     });
 
-    const hasConnected = game.players.some((p) => p.connected);
+    const hasConnected = game.players.some((p) => p.connected && !p.isBot);
     if (!hasConnected) {
       this.games.delete(roomCode);
+      // Persist to MySQL via Prisma
+      try {
+        prisma.room.findUnique({ where: { code: roomCode } }).then((dbRoom) => {
+          if (dbRoom) {
+            prisma.room.update({ where: { id: dbRoom.id }, data: { status: 'FINISHED', playerCount: 0 } }).catch(() => {});
+            prisma.game.updateMany({ where: { roomId: dbRoom.id, status: 'IN_PROGRESS' }, data: { status: 'ENDED' } }).catch(() => {});
+          }
+        });
+      } catch (dbErr) {}
       return { roomCode, isRoomClosed: true };
     }
 
@@ -968,7 +1131,7 @@ class ServerGameEngine {
     });
 
     if (removedPlayer.isHost) {
-      const nextHost = game.players.find((p) => p.connected);
+      const nextHost = game.players.find((p) => p.connected && !p.isBot);
       if (nextHost) {
         nextHost.isHost = true;
         nextHost.isReady = true;
@@ -980,17 +1143,246 @@ class ServerGameEngine {
         });
       } else {
         this.games.delete(roomCode);
+        try {
+          prisma.room.findUnique({ where: { code: roomCode } }).then((dbRoom) => {
+            if (dbRoom) {
+              prisma.room.update({ where: { id: dbRoom.id }, data: { status: 'FINISHED', playerCount: 0 } }).catch(() => {});
+              prisma.game.updateMany({ where: { roomId: dbRoom.id, status: 'IN_PROGRESS' }, data: { status: 'ENDED' } }).catch(() => {});
+            }
+          });
+        } catch (dbErr) {}
         return { roomCode, isRoomClosed: true };
       }
     }
 
-    if (game.players.length === 0) {
+    const hasHumanLeft = game.players.some((p) => !p.isBot);
+    if (!hasHumanLeft || game.players.length === 0) {
       this.games.delete(roomCode);
+      try {
+        prisma.room.findUnique({ where: { code: roomCode } }).then((dbRoom) => {
+          if (dbRoom) {
+            prisma.room.update({ where: { id: dbRoom.id }, data: { status: 'FINISHED', playerCount: 0 } }).catch(() => {});
+            prisma.game.updateMany({ where: { roomId: dbRoom.id, status: 'IN_PROGRESS' }, data: { status: 'ENDED' } }).catch(() => {});
+          }
+        });
+      } catch (dbErr) {}
       return { roomCode, isRoomClosed: true };
     }
 
     game.updatedAt = new Date().toISOString();
     return { roomCode, game };
+  }
+
+  /**
+   * Add Bot to Room (Host only, min 3, max 6)
+   */
+  public async addBot(
+    roomCode: string,
+    hostPlayerId?: string
+  ): Promise<{ success: boolean; error?: string; game?: EngineGameState; bot?: EnginePlayer }> {
+    const code = roomCode.toUpperCase().trim();
+    const game = this.games.get(code);
+    if (!game) return { success: false, error: 'ไม่พบห้องนี้' };
+
+    if (hostPlayerId) {
+      const host = game.players.find((p) => p.id === hostPlayerId);
+      if (!host || !host.isHost) {
+        return { success: false, error: 'เฉพาะ Host เท่านั้นที่สามารถเพิ่ม Bot ได้' };
+      }
+    }
+
+    if (game.status !== 'LOBBY') {
+      return { success: false, error: 'ไม่สามารถเพิ่ม Bot ในขณะที่เกมเริ่มไปแล้วได้' };
+    }
+
+    if (game.players.length >= 6) {
+      return { success: false, error: 'ห้องเต็มแล้ว (สูงสุด 6 คน)' };
+    }
+
+    const BOT_NAMES = [
+      'บอทน้องหมอ 🤖',
+      'บอทน้องพยาบาล 💉',
+      'บอทนักโภชนาการ 🥗',
+      'บอทเทรนเนอร์ 🏃',
+      'บอทเภสัชกร 💊',
+      'บอทผู้ดูแลสุขภาพ 🩺',
+    ];
+
+    const existingNames = new Set(game.players.map((p) => p.name));
+    const availableName = BOT_NAMES.find((n) => !existingNames.has(n)) || `บอท AI ${game.players.length + 1} 🤖`;
+
+    const botId = `bot_${Date.now().toString(36)}_${Math.random().toString(36).substr(2, 4)}`;
+    const botPlayer: EnginePlayer = {
+      id: botId,
+      socketId: `bot_sock_${botId}`,
+      name: availableName,
+      score: 100,
+      health: 100,
+      bloodSugar: 100,
+      knowledgePoints: 0,
+      isHost: false,
+      isReady: true,
+      isBot: true,
+      connected: true,
+      hand: [],
+      handCount: 0,
+      joinedAt: new Date().toISOString(),
+    };
+
+    game.players.push(botPlayer);
+    game.gameLog.push({
+      id: `log_${Date.now()}_botadd`,
+      message: `🤖 เพิ่ม ${availableName} เข้าห้องแล้ว (พร้อมเล่น)`,
+      timestamp: new Date().toISOString(),
+      type: 'INFO',
+    });
+    game.updatedAt = new Date().toISOString();
+
+    // Persist bot to MySQL via Prisma
+    try {
+      const dbRoom = await prisma.room.findUnique({ where: { code } });
+      if (dbRoom) {
+        await prisma.player.create({
+          data: {
+            id: botPlayer.id,
+            name: availableName,
+            status: 'READY',
+            health: 100,
+            bloodSugar: 100,
+            knowledgePoints: 0,
+            roomId: dbRoom.id,
+          },
+        });
+        await prisma.room.update({
+          where: { id: dbRoom.id },
+          data: { playerCount: game.players.length },
+        });
+        console.log(`[Prisma DB] Successfully inserted Bot ${availableName} into Room ${code} (Total: ${game.players.length}) in MySQL!`);
+      }
+    } catch (dbErr) {
+      console.error('[Prisma DB Error] Failed to insert bot into MySQL:', dbErr);
+    }
+
+    return { success: true, game, bot: botPlayer };
+  }
+
+  /**
+   * Execute Bot AI Turn with natural human-like delays
+   */
+  public async executeBotTurn(
+    roomCode: string,
+    botPlayerId: string,
+    broadcastFn: (game: EngineGameState) => void
+  ): Promise<void> {
+    const code = roomCode.toUpperCase().trim();
+    const game = this.games.get(code);
+    if (!game || game.status !== 'PLAYING' || game.currentPlayerId !== botPlayerId) {
+      return;
+    }
+
+    const bot = game.players.find((p) => p.id === botPlayerId);
+    if (!bot || !bot.isBot) return;
+
+    try {
+      // Step 1: Thinking delay before drawing (1.0s)
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+
+      const gameCheck1 = this.games.get(code);
+      if (!gameCheck1 || gameCheck1.status !== 'PLAYING' || gameCheck1.currentPlayerId !== botPlayerId) return;
+
+      // Step 2: Draw Card if not already drawn
+      if (!gameCheck1.hasDrawn) {
+        const drawResult = this.advanceGameTurn(code, botPlayerId, 'DRAW');
+        if (drawResult.success && drawResult.game) {
+          broadcastFn(drawResult.game);
+        }
+      }
+
+      // Step 3: Decision delay before playing card (1.5s)
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+
+      const gameCheck2 = this.games.get(code);
+      if (!gameCheck2 || gameCheck2.status !== 'PLAYING' || gameCheck2.currentPlayerId !== botPlayerId) return;
+
+      const botAfterDraw = gameCheck2.players.find((p) => p.id === botPlayerId);
+      if (!botAfterDraw || !botAfterDraw.hand || botAfterDraw.hand.length === 0) return;
+
+      // Step 4: Choose best card to play if bot hasn't played/resolved a card yet
+      if (!gameCheck2.hasPlayedCard) {
+        let bestCard = botAfterDraw.hand[0];
+        let bestDiff = 999;
+
+        const knowledgeCard = botAfterDraw.hand.find((c) => c.type === 'KNOWLEDGE');
+        if (knowledgeCard) {
+          bestCard = knowledgeCard;
+        } else {
+          for (const card of botAfterDraw.hand) {
+            const newScore = botAfterDraw.score + (card.points || 0);
+            const diff = Math.abs(newScore - 100);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              bestCard = card;
+            }
+          }
+        }
+
+        // Find an opponent target if needed
+        const otherPlayers = gameCheck2.players.filter((p) => p.id !== botPlayerId);
+        const targetOpponentId = otherPlayers.length > 0 ? otherPlayers[0].id : undefined;
+
+        // Play the chosen card
+        const playResult = this.playCard(code, botPlayerId, bestCard.id, targetOpponentId);
+        if (playResult.success && playResult.game) {
+          broadcastFn(playResult.game);
+        }
+      }
+
+      // If Quiz is triggered for the bot, answer it after 1.8s
+      const gameCheckQuiz = this.games.get(code);
+      if (gameCheckQuiz && gameCheckQuiz.activeQuiz && gameCheckQuiz.activeQuiz.playerId === botPlayerId) {
+        await new Promise((resolve) => setTimeout(resolve, 1800));
+
+        const q = gameCheckQuiz.activeQuiz;
+        // 80% accuracy for bot knowledge
+        const chosenIndex =
+          Math.random() < 0.8 && q.correctIndex !== undefined
+            ? q.correctIndex
+            : Math.floor(Math.random() * 4);
+
+        const ansResult = this.submitKnowledgeAnswer(code, botPlayerId, q.questionId, chosenIndex);
+        if (ansResult.success && ansResult.game) {
+          broadcastFn(ansResult.game);
+        }
+
+        // Wait 1.5s then dismiss quiz modal
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        const dismissResult = this.dismissActiveQuiz(code, botPlayerId);
+        if (dismissResult.success && dismissResult.game) {
+          broadcastFn(dismissResult.game);
+        }
+      }
+
+      // Step 5: Delay before ending turn (1.2s)
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+
+      const gameCheck3 = this.games.get(code);
+      if (!gameCheck3 || gameCheck3.status !== 'PLAYING' || gameCheck3.currentPlayerId !== botPlayerId) return;
+
+      // Step 6: End Bot Turn
+      const endResult = this.advanceGameTurn(code, botPlayerId, 'END_TURN');
+      if (endResult.success && endResult.game) {
+        broadcastFn(endResult.game);
+
+        // Check if next player is also a bot
+        const nextPlayer = endResult.game.players.find((p) => p.id === endResult.game?.currentPlayerId);
+        if (nextPlayer && nextPlayer.isBot && endResult.game.status === 'PLAYING') {
+          // Trigger next bot's turn
+          this.executeBotTurn(code, nextPlayer.id, broadcastFn);
+        }
+      }
+    } catch (err) {
+      console.error(`[Bot AI Error] Room ${code} Bot ${botPlayerId}:`, err);
+    }
   }
 
   /**

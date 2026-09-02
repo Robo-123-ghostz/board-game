@@ -33,14 +33,15 @@ enum PlayerStatus {
 }
 
 model Room {
-  id         String     @id @default(uuid())
-  code       String     @unique
-  name       String
-  maxPlayers Int        @default(4)
-  status     RoomStatus @default(LOBBY)
-  hostId     String
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  id          String     @id @default(uuid())
+  code        String     @unique
+  name        String
+  maxPlayers  Int        @default(6)
+  playerCount Int        @default(1)
+  status      RoomStatus @default(LOBBY)
+  hostId      String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
 
   players Player[]
   games   Game[]
@@ -50,9 +51,7 @@ model Player {
   id              String       @id @default(uuid())
   socketId        String?
   name            String
-  avatarUrl       String?
   status          PlayerStatus @default(IDLE)
-  isHost          Boolean      @default(false)
   health          Int          @default(100)
   bloodSugar      Int          @default(100)
   knowledgePoints Int          @default(0)
@@ -69,7 +68,6 @@ model Game {
   status             GameStatus @default(NOT_STARTED)
   currentTurnPlayerId String?
   turnNumber         Int        @default(1)
-  turnTimeLimit      Int        @default(30)
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
 

@@ -232,6 +232,55 @@ class RoomManager {
     return { success: true };
   }
 
+  public addBot(
+    roomCode: string,
+    hostPlayerId: string
+  ): { success: boolean; error?: string; room?: LobbyRoom; bot?: LobbyPlayer } {
+    const room = this.rooms.get(roomCode.toUpperCase().trim());
+    if (!room) return { success: false, error: 'ไม่พบห้องนี้' };
+
+    if (room.hostId !== hostPlayerId) {
+      return { success: false, error: 'เฉพาะ Host เท่านั้นที่สามารถเพิ่ม Bot ได้' };
+    }
+
+    if (room.players.length >= room.maxPlayers) {
+      return { success: false, error: `ห้องเต็มแล้ว (สูงสุด ${room.maxPlayers} คน)` };
+    }
+
+    const BOT_NAMES = [
+      'บอทน้องหมอ 🤖',
+      'บอทน้องพยาบาล 💉',
+      'บอทนักโภชนาการ 🥗',
+      'บอทเทรนเนอร์ 🏃',
+      'บอทเภสัชกร 💊',
+      'บอทผู้ดูแลสุขภาพ 🩺',
+    ];
+
+    const existingNames = new Set(room.players.map((p) => p.name));
+    const availableName = BOT_NAMES.find((n) => !existingNames.has(n)) || `บอท AI ${room.players.length + 1} 🤖`;
+
+    const botId = `bot-${Date.now().toString(36)}-${Math.random().toString(36).substr(2, 4)}`;
+    const botPlayer: LobbyPlayer = {
+      id: botId,
+      socketId: `socket-${botId}`,
+      name: availableName,
+      score: 100,
+      health: 100,
+      bloodSugar: 100,
+      knowledgePoints: 0,
+      isHost: false,
+      isReady: true,
+      isBot: true,
+      connected: true,
+      hand: [],
+      handCount: 0,
+      joinedAt: new Date().toISOString(),
+    };
+
+    room.players.push(botPlayer);
+    return { success: true, room, bot: botPlayer };
+  }
+
   public getRoom(roomCode: string): LobbyRoom | undefined {
     return this.rooms.get(roomCode.toUpperCase().trim());
   }
@@ -242,3 +291,4 @@ class RoomManager {
 }
 
 export const roomManager = new RoomManager();
+

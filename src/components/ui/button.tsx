@@ -24,11 +24,11 @@ export function Button({
     secondary:
       'bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white shadow-sky-500/25 focus:ring-sky-500',
     outline:
-      'border-2 border-teal-500 text-teal-400 hover:bg-teal-500/10 focus:ring-teal-500',
+      'border-2 border-teal-500 text-teal-600 hover:bg-teal-50 focus:ring-teal-500',
     danger:
       'bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white shadow-rose-500/25 focus:ring-rose-500',
     ghost:
-      'bg-transparent hover:bg-white/10 text-slate-200 shadow-none focus:ring-slate-400',
+      'bg-transparent hover:bg-slate-100 text-slate-700 shadow-none focus:ring-slate-400',
   };
 
   const sizes = {

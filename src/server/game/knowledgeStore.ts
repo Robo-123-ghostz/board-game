@@ -156,10 +156,37 @@ export const KNOWLEDGE_QUESTIONS: KnowledgeQuestion[] = [
   },
 ];
 
-// Returns client payload with shuffled options (WITHOUT correctIndex for server authority!)
-export function getRandomKnowledgeQuestionPayload(): KnowledgeQuestionClientPayload {
-  const randomIndex = Math.floor(Math.random() * KNOWLEDGE_QUESTIONS.length);
-  const q = KNOWLEDGE_QUESTIONS[randomIndex];
+// Card-to-Question Mapping ensuring 1-to-1 correspondence with unique deck cards
+const CARD_TO_QUESTION_MAP: Record<string, string> = {
+  'knowledge-001': 'kq_01',
+  'knowledge-002': 'kq_02',
+  'knowledge-003': 'kq_03',
+  'knowledge-004': 'kq_04',
+  'knowledge-005': 'kq_05',
+  'knowledge-006': 'kq_06',
+  'knowledge-007': 'kq_07',
+  'knowledge-008': 'kq_08',
+  'knowledge-009': 'kq_09',
+  'knowledge-010': 'kq_10',
+};
+
+// Returns client payload with shuffled options for a specific card, guaranteeing NO duplicate questions
+export function getKnowledgeQuestionPayloadByCard(
+  cardId?: string,
+  usedQuestionIds: string[] = []
+): KnowledgeQuestionClientPayload {
+  const targetQId = cardId ? CARD_TO_QUESTION_MAP[cardId] : undefined;
+  let q = targetQId ? KNOWLEDGE_QUESTIONS.find((item) => item.id === targetQId) : undefined;
+
+  // If already used or not mapped, choose an unused question from remaining pool
+  if (!q || usedQuestionIds.includes(q.id)) {
+    const available = KNOWLEDGE_QUESTIONS.filter((item) => !usedQuestionIds.includes(item.id));
+    if (available.length > 0) {
+      q = available[Math.floor(Math.random() * available.length)];
+    } else {
+      q = KNOWLEDGE_QUESTIONS[Math.floor(Math.random() * KNOWLEDGE_QUESTIONS.length)];
+    }
+  }
 
   // Fisher-Yates shuffle options
   const shuffledOptions = [...q.options] as [string, string, string, string];
@@ -174,6 +201,11 @@ export function getRandomKnowledgeQuestionPayload(): KnowledgeQuestionClientPayl
     options: shuffledOptions,
     pointsBonus: q.pointsBonus,
   };
+}
+
+// Returns client payload with shuffled options (legacy random)
+export function getRandomKnowledgeQuestionPayload(usedQuestionIds: string[] = []): KnowledgeQuestionClientPayload {
+  return getKnowledgeQuestionPayloadByCard(undefined, usedQuestionIds);
 }
 
 // Server authority validation

@@ -128,11 +128,11 @@ export function createStarterDeck(): Card[] {
   // --------------------------------------------------
   // 5. EVENT (15 Cards Total)
   // --------------------------------------------------
-  addCard('EVENT', 'งานเลี้ยงฉลอง', -10, 'เข้าร่วมงานเลี้ยงฉลอง เผลอรับประทานอาหารเกินปริมาณ', 3, 'ALL');
+  addCard('EVENT', 'งานเลี้ยงฉลอง', -10, 'เข้าร่วมงานเลี้ยงฉลอง เผลอรับประทานอาหารเกินปริมาณ', 3, 'SELF');
   addCard('EVENT', 'ลืมทานยา', -15, 'ลืมทานยาเนื่องจากภารกิจยุ่งตลอดวัน', 3, 'SELF');
   addCard('EVENT', 'ความเครียดสะสม', -10, 'ภาวะความเครียดจากการทำงาน กระตุ้นฮอร์โมนเพิ่มน้ำตาล', 3, 'SELF');
   addCard('EVENT', 'ได้รับกำลังใจจากครอบครัว', 10, 'ครอบครัวช่วยเตรียมอาหารสุขภาพและดูแลอย่างดี', 3, 'SELF');
-  addCard('EVENT', 'เข้าร่วมชมรมผู้ป่วยเบาหวาน', 10, 'ได้แลกเปลี่ยนประสบการณ์และวิธีดูแลตนเองที่ถูกต้อง', 3, 'ALL');
+  addCard('EVENT', 'เข้าร่วมชมรมผู้ป่วยเบาหวาน', 10, 'ได้แลกเปลี่ยนประสบการณ์และวิธีดูแลตนเองที่ถูกต้อง', 3, 'SELF');
 
   // --------------------------------------------------
   // 6. COMPLICATION (10 Cards Total) — Image 5
@@ -225,11 +225,24 @@ export function drawCardFromDeck(
   deck: Card[],
   discardPile: Card[]
 ): { drawnCard: Card | null; newDeck: Card[]; newDiscardPile: Card[]; reshuffled: boolean } {
-  const currentDeck = [...deck];
-  const currentDiscard = [...discardPile];
+  let currentDeck = [...deck];
+  let currentDiscard = [...discardPile];
+  let reshuffled = false;
+
+  // If deck is empty, reshuffle discard pile BUT strictly exclude all KNOWLEDGE cards!
+  if (currentDeck.length === 0 && currentDiscard.length > 0) {
+    const cardsToReshuffle = currentDiscard.filter((c) => c.type !== 'KNOWLEDGE');
+    const remainingDiscard = currentDiscard.filter((c) => c.type === 'KNOWLEDGE');
+
+    if (cardsToReshuffle.length > 0) {
+      currentDeck = shuffleDeck(cardsToReshuffle);
+      currentDiscard = remainingDiscard;
+      reshuffled = true;
+    }
+  }
 
   if (currentDeck.length === 0) {
-    return { drawnCard: null, newDeck: currentDeck, newDiscardPile: currentDiscard, reshuffled: false };
+    return { drawnCard: null, newDeck: currentDeck, newDiscardPile: currentDiscard, reshuffled };
   }
 
   // Draw card without replacement
@@ -239,6 +252,6 @@ export function drawCardFromDeck(
     drawnCard,
     newDeck: currentDeck,
     newDiscardPile: currentDiscard,
-    reshuffled: false,
+    reshuffled,
   };
 }

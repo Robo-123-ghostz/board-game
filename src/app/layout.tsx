@@ -1,12 +1,27 @@
 import type { Metadata } from 'next';
-import { Kanit } from 'next/font/google';
+import { Prompt, Mitr, Nunito } from 'next/font/google';
 import './globals.css';
 import ClientProviders from '@/components/providers/ClientProviders';
 
-const kanit = Kanit({
+const prompt = Prompt({
   subsets: ['thai', 'latin'],
   weight: ['300', '400', '500', '600', '700'],
-  variable: '--font-kanit',
+  variable: '--font-prompt',
+  display: 'swap',
+});
+
+const mitr = Mitr({
+  subsets: ['thai', 'latin'],
+  weight: ['300', '400', '500', '600'],
+  variable: '--font-mitr',
+  display: 'swap',
+});
+
+const nunito = Nunito({
+  subsets: ['latin'],
+  weight: ['400', '600', '700', '800'],
+  variable: '--font-nunito',
+  display: 'swap',
 });
 
 export const metadata: Metadata = {
@@ -20,10 +35,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" className={`dark ${kanit.variable}`}>
-      <body className={`${kanit.className} min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-teal-500 selection:text-white`}>
+    <html lang="th" className={`${prompt.variable} ${mitr.variable} ${nunito.variable} dark`}>
+      <body className={`${prompt.className} min-h-screen bg-[#090c20] text-slate-100 antialiased selection:bg-teal-500 selection:text-white leading-relaxed`}>
         <ClientProviders>{children}</ClientProviders>
       </body>
     </html>
   );
 }
+

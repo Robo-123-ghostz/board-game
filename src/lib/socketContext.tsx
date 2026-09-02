@@ -28,6 +28,7 @@ interface SocketContextType {
   joinRoom: (roomCode: string, playerName: string) => Promise<{ success: boolean; error?: string; roomCode?: string }>;
   toggleReady: () => void;
   setMaxRounds: (maxRounds: number) => void;
+  addBot: (explicitRoomCode?: string) => void;
   startGame: () => void;
   playCard: (cardId: string, targetPlayerId?: string) => void;
   discardCard: (cardId: string) => void;
@@ -54,6 +55,7 @@ const SocketContext = createContext<SocketContextType>({
   joinRoom: async () => ({ success: false }),
   toggleReady: () => {},
   setMaxRounds: () => {},
+  addBot: () => {},
   startGame: () => {},
   playCard: () => {},
   discardCard: () => {},
@@ -386,9 +388,20 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const toggleReady = () => {
     const roomCode = session?.roomCode || gameState?.roomCode;
     const playerId = session?.playerId || gameState?.players?.find((p) => p.socketId === socket?.id)?.id;
-    if (!socket || !roomCode || !playerId) return;
-    socket.emit('player:ready', { roomCode, playerId });
-    socket.emit('toggle-ready', { roomCode, playerId });
+    if (!socket || !roomCode || !playerId) {
+      console.warn('[Socket Engine] Cannot toggle ready: missing socket, roomCode, or playerId', {
+        hasSocket: !!socket,
+        roomCode,
+        playerId,
+      });
+      return;
+    }
+    setLastError(null);
+    socket.emit('player:ready', { roomCode, playerId }, (res: any) => {
+      if (res && !res.success && res.error) {
+        setLastError(res.error);
+      }
+    });
   };
 
   const setMaxRounds = (maxRounds: number) => {
@@ -401,7 +414,28 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         setLastError(res.error);
       }
     });
-    socket.emit('set-max-rounds', { roomCode, hostPlayerId, maxRounds });
+  };
+
+  const addBot = (explicitRoomCode?: string) => {
+    const roomCode = explicitRoomCode || session?.roomCode || gameState?.roomCode;
+    const hostPlayerId = session?.playerId || gameState?.players?.find((p) => p.isHost)?.id;
+    if (!socket || !roomCode) {
+      console.warn('[Socket Engine] Cannot add bot: missing socket or roomCode', {
+        hasSocket: !!socket,
+        roomCode,
+        hostPlayerId,
+      });
+      return;
+    }
+    setLastError(null);
+    socket.emit('room:add-bot', { roomCode, hostPlayerId }, (res: any) => {
+      console.log('[Socket Engine] room:add-bot response:', res);
+      if (res && res.success && res.game) {
+        setGameState(res.game);
+      } else if (res && !res.success && res.error) {
+        setLastError(res.error);
+      }
+    });
   };
 
   const startGame = () => {
@@ -414,7 +448,6 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         setLastError(res.error);
       }
     });
-    socket.emit('start-game', { roomCode, hostPlayerId });
   };
 
   const playCard = (cardId: string, targetPlayerId?: string) => {
@@ -494,6 +527,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         joinRoom,
         toggleReady,
         setMaxRounds,
+        addBot,
         startGame,
         playCard,
         discardCard,

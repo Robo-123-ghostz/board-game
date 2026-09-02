@@ -9,6 +9,7 @@ import { useSocket } from '@/lib/socketContext';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/types/game';
 import { KnowledgeQuizModal } from '@/components/game/KnowledgeQuizModal';
+import { HowToPlayModal } from '@/components/game/HowToPlayModal';
 import { soundManager } from '@/lib/soundManager';
 import {
   Copy,
@@ -39,6 +40,8 @@ import {
   ChevronUp,
   Wifi,
   WifiOff,
+  Bot,
+  UserPlus,
 } from 'lucide-react';
 
 export default function RoomPage() {
@@ -55,6 +58,7 @@ export default function RoomPage() {
     setRoom,
     toggleReady,
     setMaxRounds,
+    addBot,
     startGame,
     playCard,
     discardCard,
@@ -72,6 +76,9 @@ export default function RoomPage() {
   const [isMuted, setIsMuted] = useState(false);
   const [isActionBusy, setIsActionBusy] = useState(false);
   const [showLog, setShowLog] = useState(false); // Collapsible log for Mobile
+  const [isHowToPlayOpen, setIsHowToPlayOpen] = useState(false);
+  const [localPlayedInTurn, setLocalPlayedInTurn] = useState(false);
+  const [localDrawnInTurn, setLocalDrawnInTurn] = useState(false);
 
   const logEndRef = useRef<HTMLDivElement>(null);
   const prevRoundRef = useRef<number | null>(null);
@@ -82,10 +89,21 @@ export default function RoomPage() {
     setIsMuted(soundManager.getIsMuted());
   }, []);
 
+  // Reset local turn action flags whenever turn changes
+  useEffect(() => {
+    setLocalPlayedInTurn(false);
+    setLocalDrawnInTurn(false);
+  }, [gameState?.currentPlayerId, gameState?.currentRound]);
+
   // Current player info
   const currentPlayer = gameState?.players?.find((p) => p.id === session?.playerId);
   const isHost = currentPlayer?.isHost || session?.isHost || false;
   const isMyTurn = gameState?.currentPlayerId === session?.playerId;
+  const hasDrawn = isMyTurn && (gameState?.hasDrawn === true || localDrawnInTurn || gameState?.turnPhase !== 'DRAW');
+  const hasPlayedCard = isMyTurn && (gameState?.hasPlayedCard === true || localPlayedInTurn);
+  const canDraw = isMyTurn && !hasDrawn;
+  const canPlayCard = isMyTurn && hasDrawn && !hasPlayedCard;
+  const canEndTurn = isMyTurn && hasDrawn && hasPlayedCard;
   const activeTurnPlayer = gameState?.players?.find((p) => p.id === gameState?.currentPlayerId);
   const otherPlayers = gameState?.players?.filter((p) => p.id !== session?.playerId) || [];
 
@@ -217,31 +235,65 @@ export default function RoomPage() {
     : false;
   const canStartGame = isHost && hasMinPlayers && allNonHostReady && gameState?.status === 'LOBBY';
 
-  // Helper for Card Badge Color (Specific STEP 7 Color Styling Rules)
+  // Helper for Card Badge Color (High Contrast Light Mode)
   const getCardTypeColor = (type: string, points: number = 0) => {
     switch (type) {
       case 'FOOD':
         return points >= 0
-          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-          : 'bg-rose-500/20 text-rose-300 border-rose-500/30';
+          ? 'bg-emerald-600 text-white border-emerald-700 font-bold'
+          : 'bg-rose-600 text-white border-rose-700 font-bold';
       case 'ACTIVITY':
-        return 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+        return 'bg-blue-600 text-white border-blue-700 font-bold';
       case 'MEDICINE':
-        return 'bg-purple-500/20 text-purple-300 border-purple-500/30';
+        return 'bg-purple-600 text-white border-purple-700 font-bold';
       case 'KNOWLEDGE':
-        return 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30';
+        return 'bg-indigo-600 text-white border-indigo-700 font-bold';
       case 'EVENT':
-        return 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+        return 'bg-amber-600 text-white border-amber-700 font-bold';
       case 'COMPLICATION':
-        return 'bg-rose-500/20 text-rose-300 border-rose-500/30';
+        return 'bg-rose-600 text-white border-rose-700 font-bold';
       default:
-        return 'bg-teal-500/20 text-teal-300 border-teal-500/30';
+        return 'bg-teal-600 text-white border-teal-700 font-bold';
+    }
+  };
+
+  // Helper for Card Container Background & Border Color
+  const getCardContainerStyle = (type: string, points: number = 0) => {
+    switch (type) {
+      case 'FOOD':
+        return points >= 0
+          ? 'glow-card-green text-white'
+          : 'glow-card-rose text-white';
+      case 'ACTIVITY':
+        return 'glow-card-blue text-white';
+      case 'MEDICINE':
+        return 'glow-card-purple text-white';
+      case 'KNOWLEDGE':
+        return 'glow-card-amber text-white';
+      case 'EVENT':
+        return 'glow-card-orange text-white';
+      case 'COMPLICATION':
+        return 'glow-card-rose text-white';
+      default:
+        return 'glow-card-purple text-white';
     }
   };
 
   return (
-    <main className="min-h-screen flex flex-col items-center justify-start p-2.5 sm:p-6 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-black text-slate-100 max-w-full overflow-x-hidden">
-      
+    <main className="relative min-h-screen flex flex-col items-center justify-start p-2.5 sm:p-6 bg-[#090c20] text-slate-100 max-w-full overflow-x-hidden">
+      {/* Background Radial Glows */}
+      <div className="absolute top-0 left-1/3 w-[600px] h-[600px] bg-purple-900/20 rounded-full blur-[140px] pointer-events-none" />
+      <div className="absolute bottom-1/4 right-10 w-[500px] h-[500px] bg-indigo-900/25 rounded-full blur-[130px] pointer-events-none" />
+      <div className="absolute top-1/2 left-10 w-[450px] h-[450px] bg-teal-900/15 rounded-full blur-[120px] pointer-events-none" />
+
+      {/* Decorative Floating Sparkles */}
+      <div className="absolute top-14 left-[10%] text-purple-400/40 animate-twinkle pointer-events-none">✦</div>
+      <div className="absolute top-32 right-[12%] text-amber-300/40 animate-twinkle pointer-events-none" style={{ animationDelay: '1s' }}>✦</div>
+      <div className="absolute bottom-20 left-[15%] text-cyan-400/40 animate-twinkle pointer-events-none" style={{ animationDelay: '1.5s' }}>✦</div>
+
+      {/* How To Play Modal */}
+      <HowToPlayModal isOpen={isHowToPlayOpen} onClose={() => setIsHowToPlayOpen(false)} />
+
       {/* Knowledge Quiz Modal */}
       {activeQuiz && (
         <KnowledgeQuizModal
@@ -258,9 +310,9 @@ export default function RoomPage() {
 
       {/* Kicked Modal */}
       {kickedModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="glass-panel max-w-md w-full p-6 rounded-3xl border border-rose-500/50 space-y-4 text-center">
-            <ShieldAlert className="w-12 h-12 text-rose-500 mx-auto animate-bounce" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+          <div className="bg-[#0e1236] max-w-md w-full p-6 rounded-3xl border border-rose-500/50 space-y-4 text-center shadow-2xl">
+            <ShieldAlert className="w-12 h-12 text-rose-400 mx-auto animate-bounce" />
             <h3 className="text-xl font-bold text-rose-300">คุณถูกเตะออกจากห้อง</h3>
             <p className="text-sm text-slate-300">Host ได้ทำการนำคุณออกจากห้องเกมนี้แล้ว</p>
             <Button variant="danger" className="w-full py-3" onClick={() => router.push('/')}>
@@ -272,9 +324,9 @@ export default function RoomPage() {
 
       {/* Room Closed Modal */}
       {closedModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="glass-panel max-w-md w-full p-6 rounded-3xl border border-amber-500/50 space-y-4 text-center">
-            <XCircle className="w-12 h-12 text-amber-500 mx-auto" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+          <div className="bg-[#0e1236] max-w-md w-full p-6 rounded-3xl border border-amber-500/50 space-y-4 text-center shadow-2xl">
+            <XCircle className="w-12 h-12 text-amber-400 mx-auto" />
             <h3 className="text-xl font-bold text-amber-300">ห้องถูกปิดแล้ว</h3>
             <p className="text-sm text-slate-300">Host ได้ทำการปิดห้องหรือออกจากระบบแล้ว</p>
             <Button variant="secondary" className="w-full py-3" onClick={() => router.push('/')}>
@@ -285,16 +337,16 @@ export default function RoomPage() {
       )}
 
       {/* Main Container */}
-      <div className="w-full max-w-4xl space-y-3 sm:space-y-5">
+      <div className="relative z-10 w-full max-w-4xl space-y-3 sm:space-y-5">
 
         {/* 1. COMPACT MOBILE HEADER */}
-        <div className="flex flex-wrap items-center justify-between gap-2 glass-panel p-3 rounded-2xl border border-teal-500/30">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4 rounded-2xl bg-[#0e1236]/90 border border-indigo-500/30 shadow-xl backdrop-blur-md">
           <div className="flex items-center gap-2">
-            <h1 className="text-lg sm:text-2xl font-extrabold bg-gradient-to-r from-teal-300 via-emerald-300 to-sky-300 bg-clip-text text-transparent">
+            <h1 className="text-lg sm:text-2xl font-black bg-gradient-to-r from-purple-400 via-pink-400 to-cyan-300 bg-clip-text text-transparent">
               ภารกิจพิชิตเบาหวาน
             </h1>
             {gameState?.status === 'PLAYING' && (
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-lg bg-slate-900 text-teal-400 border border-slate-800">
+              <span className="text-xs font-black px-2.5 py-0.5 rounded-lg bg-indigo-950/80 text-cyan-300 border border-indigo-500/40">
                 R{gameState?.currentRound || 1}/{gameState?.maxRounds || 10}
               </span>
             )}
@@ -302,7 +354,7 @@ export default function RoomPage() {
 
           <div className="flex items-center gap-2">
             {/* Real-Time Mobile Connection Status Indicator */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-800 text-[11px] font-semibold">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#090d26] border border-indigo-900/80 text-[11px] font-semibold">
               {isConnected ? (
                 <>
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -315,6 +367,16 @@ export default function RoomPage() {
                 </>
               )}
             </div>
+
+            {/* How to Play Guide Button */}
+            <button
+              onClick={() => setIsHowToPlayOpen(true)}
+              title="วิธีการเล่นเกม"
+              className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-teal-300 hover:text-white flex items-center gap-1.5 text-xs font-semibold hover:bg-slate-800 transition-all cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-teal-400" />
+              <span className="hidden sm:inline">วิธีเล่น</span>
+            </button>
 
             {/* Sound Toggle Button */}
             <button
@@ -409,22 +471,22 @@ export default function RoomPage() {
 
             {/* Host Options */}
             {isHost && (
-              <div className="glass-panel p-3.5 rounded-2xl border border-teal-500/30 space-y-2.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-teal-300">
-                  <Sliders className="w-4 h-4 text-teal-400" />
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-[#0e1236]/90 border border-indigo-500/30 space-y-2.5 shadow-xl">
+                <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
+                  <Sliders className="w-4 h-4 text-cyan-400" />
                   <span>รอบการแข่งขัน (Host Options)</span>
                 </div>
-                <div className="flex items-center justify-between gap-2 bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
+                <div className="flex items-center justify-between gap-2 bg-[#090d26] p-2.5 rounded-xl border border-indigo-900/80">
                   <div className="text-xs text-slate-300 font-medium">รอบ:</div>
                   <div className="flex items-center gap-1.5">
                     {[7, 8, 9, 10].map((r) => (
                       <button
                         key={r}
                         onClick={() => setMaxRounds(r)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all border ${
+                        className={`px-3 py-1 rounded-lg text-xs font-black transition-all border cursor-pointer ${
                           (gameState?.maxRounds || 10) === r
-                            ? 'bg-teal-500 text-white border-teal-400 shadow-md shadow-teal-500/30'
-                            : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+                            ? 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 border-cyan-400 shadow-md shadow-teal-500/40'
+                            : 'bg-slate-900 text-slate-400 border-indigo-950 hover:text-white'
                         }`}
                       >
                         {r}
@@ -436,21 +498,21 @@ export default function RoomPage() {
             )}
 
             {/* Multiplayer Invite Card */}
-            <div className="glass-panel p-4 rounded-2xl border border-sky-500/30 bg-sky-950/20 space-y-3">
+            <div className="p-4 sm:p-5 rounded-3xl border border-indigo-500/30 bg-[#0e1236]/90 space-y-3 shadow-xl">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold text-sky-300">
-                  <Share2 className="w-4 h-4 text-sky-400" />
+                <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
+                  <Share2 className="w-4 h-4 text-cyan-400" />
                   <span>วิธีเชิญผู้อื่นร่วมเล่น (Multiplayer Invite)</span>
                 </div>
-                <span className="text-[10px] bg-sky-500/20 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full font-medium">
+                <span className="text-[10px] bg-indigo-950 text-cyan-300 border border-indigo-500/40 px-2 py-0.5 rounded-full font-bold">
                   3 - 6 คน
                 </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 bg-slate-900/80 rounded-xl border border-slate-800">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3.5 bg-[#090d26] rounded-2xl border border-indigo-900/80">
                 <div className="text-center sm:text-left space-y-0.5">
-                  <div className="text-[10px] text-slate-400">รหัสห้องสำหรับเข้าร่วม</div>
-                  <div className="text-2xl font-mono font-black text-teal-300 tracking-wider">
+                  <div className="text-[10px] text-slate-400 font-medium">รหัสห้องสำหรับเข้าร่วม</div>
+                  <div className="text-2xl font-mono font-black text-cyan-300 tracking-wider drop-shadow-sm">
                     {roomCode}
                   </div>
                 </div>
@@ -459,11 +521,11 @@ export default function RoomPage() {
                   size="sm"
                   variant="primary"
                   onClick={handleShareRoom}
-                  className="w-full sm:w-auto gap-2 py-2 px-4 text-xs font-bold"
+                  className="w-full sm:w-auto gap-2 py-2.5 px-4 text-xs font-black bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-md shadow-teal-500/30"
                 >
                   {copied ? (
                     <>
-                      <Check className="w-4 h-4 text-emerald-300" />
+                      <Check className="w-4 h-4 text-slate-950" />
                       <span>คัดลอกลิงก์แล้ว!</span>
                     </>
                   ) : (
@@ -475,24 +537,24 @@ export default function RoomPage() {
                 </Button>
               </div>
 
-              <div className="text-[11px] text-slate-300 bg-slate-900/40 p-2.5 rounded-xl border border-slate-800/80 space-y-1">
-                <div className="font-semibold text-sky-300 flex items-center gap-1">
-                  <span>💡 คำแนะนำการเข้าเล่นหลายคน:</span>
+              <div className="text-[11px] text-slate-300 bg-indigo-950/40 p-2.5 rounded-xl border border-indigo-900/60 space-y-1">
+                <div className="font-semibold text-cyan-300 flex items-center gap-1">
+                  <span>💡 คำแนะนำการเข้าเล่น:</span>
                 </div>
                 <ul className="list-disc list-inside space-y-0.5 text-slate-400 text-[10.5px]">
                   <li>
-                    <b>มือถือ / อุปกรณ์อื่นใน Wi-Fi เดียวกัน:</b> เปิดบราวเซอร์แล้วเข้า URL ที่ใช้ IP เครื่อง Host (เช่น <code className="text-teal-300 font-mono">http://{typeof window !== 'undefined' ? window.location.host : '...'}</code>) แล้วกรอกรหัสห้อง
+                    <b>เล่นคนเดียว (Single Player):</b> กดปุ่ม <b>"+ เพิ่ม Bot 🤖"</b> ด้านล่างให้ครบ 3 คน แล้วกดเริ่มเกมได้ทันที!
                   </li>
                   <li>
-                    <b>ทดสอบบนคอมพิวเตอร์เครื่องเดียวกัน:</b> เปิดแท็บใหม่ (หรือหน้าต่าง Incognito) แล้วกดเข้าห้องได้ทันที!
+                    <b>เล่นกับเพื่อน (Multiplayer):</b> แชร์รหัสห้องหรือลิงก์ให้เพื่อนเปิดบนมือถือหรือคอมพิวเตอร์
                   </li>
                 </ul>
               </div>
             </div>
 
-            <div className="glass-panel p-4 rounded-2xl border border-slate-800 space-y-2.5">
-              <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                ผู้เล่นในห้องทั้งหมด
+            <div className="p-4 sm:p-5 rounded-3xl bg-[#0e1236]/90 border border-indigo-500/30 space-y-3 shadow-xl">
+              <h2 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+                ผู้เล่นในห้องทั้งหมด ({playerCount}/{maxPlayers})
               </h2>
 
               <div className="grid grid-cols-1 gap-2">
@@ -502,24 +564,35 @@ export default function RoomPage() {
                   return (
                     <div
                       key={p.id}
-                      className={`flex items-center justify-between p-3 rounded-xl border transition-all ${
+                      className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all ${
                         isMe
-                          ? 'bg-teal-950/40 border-teal-500/40'
-                          : 'bg-slate-900/60 border-slate-800'
+                          ? 'bg-teal-950/50 border-teal-500/50 shadow-md shadow-teal-950/40'
+                          : p.isBot
+                          ? 'bg-purple-950/40 border-purple-500/40 shadow-md shadow-purple-950/40'
+                          : 'bg-[#090d26] border-indigo-900/80'
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-teal-300 text-xs">
-                          {p.name.charAt(0)}
+                        <div className={`w-9 h-9 rounded-full border flex items-center justify-center font-black text-xs ${
+                          p.isBot
+                            ? 'bg-purple-900/60 border-purple-400/50 text-purple-200 text-sm'
+                            : 'bg-indigo-950 border-indigo-700 text-cyan-300'
+                        }`}>
+                          {p.isBot ? '🤖' : p.name.charAt(0)}
                         </div>
 
                         <div>
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                          <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-white">
                             <span>{p.name}</span>
                             {isMe && <span className="text-[10px] text-teal-400 font-normal">(คุณ)</span>}
                             {p.isHost && (
-                              <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.2 rounded-full">
+                              <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-1.5 py-0.2 rounded-full font-bold">
                                 Host
+                              </span>
+                            )}
+                            {p.isBot && (
+                              <span className="text-[10px] bg-purple-500/20 text-purple-300 border border-purple-500/40 px-1.5 py-0.2 rounded-full font-bold">
+                                BOT AI
                               </span>
                             )}
                           </div>
@@ -528,15 +601,15 @@ export default function RoomPage() {
 
                       <div className="flex items-center gap-2">
                         {p.isHost ? (
-                          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30">
+                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
                             ผู้สร้าง
                           </span>
                         ) : p.isReady ? (
-                          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                            พร้อมแล้ว
+                          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-xs shadow-emerald-500/20">
+                            พร้อมแล้ว 🟢
                           </span>
                         ) : (
-                          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
+                          <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-900 text-slate-400 border border-slate-800">
                             ยังไม่พร้อม
                           </span>
                         )}
@@ -544,9 +617,9 @@ export default function RoomPage() {
                         {isHost && !p.isHost && (
                           <button
                             onClick={() => handleKickPlayer(p.id)}
-                            className="px-2 py-0.5 text-xs text-rose-400 hover:bg-rose-500/10 rounded border border-rose-500/20"
+                            className="px-2.5 py-1 text-xs text-rose-400 hover:text-white hover:bg-rose-600/30 rounded-xl border border-rose-500/30 transition-colors cursor-pointer"
                           >
-                            เตะ
+                            {p.isBot ? 'ลบ Bot' : 'เตะ'}
                           </button>
                         )}
                       </div>
@@ -556,14 +629,31 @@ export default function RoomPage() {
               </div>
             </div>
 
-            <div className="pt-1">
+            {/* ACTION CONTROLS */}
+            <div className="pt-2 space-y-3">
+              {/* Prominent Add Bot Button for Host when not full */}
+              {isHost && playerCount < maxPlayers && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    addBot(roomCode);
+                    soundManager.play('score_up');
+                  }}
+                  className="w-full py-4 px-4 rounded-2xl bg-gradient-to-r from-purple-600 via-indigo-600 to-teal-600 hover:from-purple-500 hover:to-indigo-500 text-white font-black text-sm sm:text-base flex items-center justify-center gap-2.5 shadow-lg shadow-purple-500/30 active:scale-[0.98] transition-all cursor-pointer border border-purple-400/40"
+                  title="กดเพื่อเพิ่ม Bot เล่นด้วยกัน (สำหรับเล่นคนเดียว)"
+                >
+                  <Bot className="w-5 h-5 text-purple-200 animate-pulse" />
+                  <span>+ เพิ่ม Bot 🤖 (เล่นคนเดียวได้ทันที)</span>
+                </button>
+              )}
+
               {isHost ? (
                 <Button
                   size="lg"
                   variant="primary"
                   disabled={!canStartGame}
                   onClick={startGame}
-                  className="w-full min-h-[52px] text-base font-bold gap-2 shadow-teal-500/30"
+                  className="w-full min-h-[54px] text-base font-black gap-2 bg-gradient-to-r from-teal-500 via-emerald-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/40"
                 >
                   <Play className="w-5 h-5 fill-current" />
                   <span>เริ่มเกม (Start Game)</span>
@@ -572,8 +662,18 @@ export default function RoomPage() {
                 <Button
                   size="lg"
                   variant={currentPlayer?.isReady ? 'outline' : 'primary'}
-                  onClick={toggleReady}
-                  className="w-full min-h-[52px] text-base font-bold gap-2"
+                  disabled={isActionBusy}
+                  onClick={() => {
+                    executeDebouncedAction(() => {
+                      toggleReady();
+                      soundManager.play('score_up');
+                    });
+                  }}
+                  className={`w-full min-h-[54px] text-base font-black gap-2 transition-all ${
+                    currentPlayer?.isReady
+                      ? 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                      : 'bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/30'
+                  }`}
                 >
                   {currentPlayer?.isReady ? (
                     <>
@@ -583,7 +683,7 @@ export default function RoomPage() {
                   ) : (
                     <>
                       <UserCheck className="w-5 h-5" />
-                      <span>พร้อมแล้ว</span>
+                      <span>กดพร้อมเล่น</span>
                     </>
                   )}
                 </Button>
@@ -592,66 +692,123 @@ export default function RoomPage() {
           </div>
         ) : gameState?.status === 'FINISHED' ? (
           /* VIEW MODE 3: GAME FINISHED */
-          <div className="glass-panel p-6 rounded-3xl border border-amber-500/50 shadow-2xl space-y-5 text-center">
+          <div className="p-6 sm:p-8 rounded-3xl border-2 border-amber-400/80 bg-[#0e1236] shadow-2xl space-y-5 text-center text-slate-100">
             <Award className="w-14 h-14 text-amber-400 mx-auto animate-bounce" />
-            <h2 className="text-2xl font-extrabold bg-gradient-to-r from-amber-300 to-teal-300 bg-clip-text text-transparent">
+            <h2 className="text-2xl sm:text-3xl font-black text-white">
               🏆 การแข่งขันสิ้นสุดแล้ว!
             </h2>
 
             {gameState.winnerName && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 max-w-sm mx-auto">
-                <div className="text-xs text-amber-300 font-semibold">👑 WINNER (อันดับ 1)</div>
-                <div className="text-xl font-bold text-white mt-0.5">{gameState.winnerName}</div>
+              <div className="p-4 rounded-2xl bg-amber-950/40 border-2 border-amber-400 max-w-sm mx-auto shadow-lg shadow-amber-950/40">
+                <div className="text-xs text-amber-300 font-black uppercase tracking-wider">
+                  👑 {gameState.finalStandings && gameState.finalStandings.filter((s) => s.rank === 1).length > 1 ? 'WINNERS (อันดับ 1 ร่วมกัน)' : 'WINNER (อันดับ 1)'}
+                </div>
+                <div className="text-2xl font-black text-white mt-0.5">{gameState.winnerName}</div>
               </div>
             )}
 
             <div className="space-y-2 text-left">
-              <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+              <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
                 อันดับคะแนนสุดท้าย (Final Leaderboard)
               </h3>
-              <div className="space-y-1.5">
                 {gameState.finalStandings?.map((st) => (
                   <div
                     key={st.playerId}
-                    className={`flex items-center justify-between p-3 rounded-xl border ${
-                      st.rank === 1 ? 'bg-amber-500/15 border-amber-400/80' : 'bg-slate-900/60 border-slate-800'
+                    className={`flex flex-col sm:flex-row items-start sm:items-center justify-between p-3.5 sm:p-4 rounded-2xl border gap-2.5 sm:gap-4 ${
+                      st.rank === 1
+                        ? 'bg-gradient-to-r from-amber-950/70 via-[#181338] to-amber-950/70 border-amber-400/90 shadow-lg shadow-amber-950/50'
+                        : 'bg-[#090d26] border-indigo-900/80'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-full bg-amber-400 text-slate-950 font-bold flex items-center justify-center text-xs">
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={`w-9 h-9 rounded-xl font-black flex items-center justify-center text-sm shadow-md ${
+                          st.rank === 1
+                            ? 'bg-amber-400 text-slate-950 shadow-amber-500/40 ring-2 ring-amber-300'
+                            : st.rank === 2
+                            ? 'bg-slate-300 text-slate-950'
+                            : st.rank === 3
+                            ? 'bg-amber-700 text-white'
+                            : 'bg-indigo-950 text-slate-400 border border-indigo-800'
+                        }`}
+                      >
                         #{st.rank}
                       </div>
-                      <span className="font-bold text-white text-sm">{st.name}</span>
+                      <div>
+                        <div className="font-bold text-white text-base flex items-center gap-1.5">
+                          <span>{st.name}</span>
+                          {st.rank === 1 && <span className="text-amber-400 text-sm">👑</span>}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          ส่วนต่างจากเป้าหมาย 100: <span className="text-slate-200 font-semibold">{st.distanceFrom100} แต้ม</span>
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <span className="text-base font-extrabold text-teal-300">{st.score} คะแนน</span>
+
+                    <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto justify-between sm:justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-indigo-900/50">
+                      {/* คะแนนน้ำตาล / คะแนนรวม */}
+                      <div className="px-3 py-1.5 rounded-xl bg-slate-950/70 border border-cyan-500/30 text-right">
+                        <div className="text-[10px] text-slate-400 font-medium">ระดับคะแนน</div>
+                        <div className="text-sm sm:text-base font-black text-cyan-300">{st.score} คะแนน</div>
+                      </div>
+
+                      {/* คะแนนโบนัสสะสมจากการตอบการ์ดความรู้ */}
+                      <div className="px-3 py-1.5 rounded-xl bg-indigo-950/80 border border-indigo-500/40 text-right">
+                        <div className="text-[10px] text-indigo-300 font-medium flex items-center gap-1 justify-end">
+                          <BookOpen className="w-3 h-3 text-indigo-400" />
+                          <span>โบนัสการ์ดความรู้</span>
+                        </div>
+                        <div className="text-sm sm:text-base font-black text-indigo-200">
+                          +{st.knowledgePoints || 0} คะแนน
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ))}
-              </div>
             </div>
 
-            <Button size="lg" variant="primary" onClick={() => router.push('/')} className="w-full min-h-[52px] font-bold">
+            <button
+              onClick={() => router.push('/')}
+              className="w-full py-4 rounded-2xl bg-gradient-to-r from-teal-500 to-cyan-500 text-slate-950 font-black text-base shadow-lg shadow-teal-500/40 hover:from-teal-400 hover:to-cyan-400 transition-all cursor-pointer"
+            >
               กลับสู่หน้าแรก
-            </Button>
+            </button>
           </div>
         ) : (
-          /* VIEW MODE 2: REWORKED SIMPLIFIED GAME BOARD (2 CARDS PER ROW MOBILE GRID) */
+          /* VIEW MODE 2: GAME BOARD */
           <div className="space-y-3 sm:space-y-4">
-            
             {/* 2. CURRENT TURN BANNER */}
             {isMyTurn ? (
-              <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border-2 border-emerald-400 bg-emerald-950/40 text-center shadow-lg space-y-0.5">
-                <div className="text-xl sm:text-2xl font-black text-emerald-300 flex items-center justify-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-emerald-400 animate-ping shrink-0" />
+              <div
+                className={`p-4 rounded-3xl border-2 text-center shadow-xl space-y-1.5 transition-all ${
+                  !hasDrawn
+                    ? 'border-amber-400 bg-gradient-to-r from-amber-950/90 to-[#0e1236] text-amber-200 shadow-amber-950/50'
+                    : 'border-emerald-400 bg-gradient-to-r from-emerald-950/90 to-[#0e1236] text-emerald-200 shadow-emerald-950/50'
+                }`}
+              >
+                <div className="text-xl sm:text-2xl font-black text-white flex items-center justify-center gap-2">
+                  <span className="w-3.5 h-3.5 rounded-full bg-emerald-400 animate-ping shrink-0" />
                   <span>🟢 ถึงตาคุณ (Your Turn)</span>
                 </div>
-                <p className="text-xs text-emerald-200/90 font-medium">
-                  กด &quot;🃏 จั่วการ์ด&quot; ➔ เลือกเล่นการ์ด ➔ กด &quot;🔄 จบเทิร์น&quot;
-                </p>
+                {!hasDrawn ? (
+                  <p className="text-xs text-amber-300 font-bold flex items-center justify-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>กรุณากด &quot;🃏 จั่วการ์ด&quot; ก่อนเริ่มทำแอกชัน</span>
+                  </p>
+                ) : !hasPlayedCard ? (
+                  <p className="text-xs text-cyan-300 font-bold flex items-center justify-center gap-1.5">
+                    <Zap className="w-4 h-4 text-cyan-400 shrink-0" />
+                    <span>จั่วการ์ดแล้ว ✅ ➔ กด &quot;⚡ เล่นการ์ด&quot; 1 ใบ เพื่อปรับเฉลี่ยคะแนนของตนเองสู่ 100</span>
+                  </p>
+                ) : (
+                  <p className="text-xs text-emerald-300 font-semibold flex items-center justify-center gap-1.5">
+                    <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>ลงเล่นการ์ดเรียบร้อยแล้ว ✅ ➔ กด &quot;🔄 จบเทิร์น&quot; เพื่อส่งต่อได้เลย</span>
+                  </p>
+                )}
               </div>
             ) : (
-              <div className="glass-panel p-3 rounded-2xl border border-slate-800 bg-slate-900/80 text-center">
+              <div className="p-3.5 rounded-2xl border border-indigo-500/30 bg-[#0e1236]/90 shadow-md text-center">
                 <div className="text-sm sm:text-base font-bold text-amber-300 flex items-center justify-center gap-2">
                   <Clock className="w-4 h-4 text-amber-400 animate-spin" />
                   <span>⏳ รอ {activeTurnPlayer?.name || 'ผู้เล่นอื่น'} เล่น...</span>
@@ -661,21 +818,36 @@ export default function RoomPage() {
 
             {/* 3. MY SCORE BOX */}
             {currentPlayer && (
-              <div className="glass-panel p-3 sm:p-4 rounded-2xl border border-teal-500/30 bg-slate-900/90 flex items-center justify-between">
+              <div className="p-4 sm:p-5 rounded-3xl border-2 border-indigo-500/40 bg-gradient-to-r from-[#12163b] to-[#0d102e] shadow-2xl flex items-center justify-between">
                 <div>
-                  <div className="text-[11px] text-slate-400 font-semibold uppercase">คะแนนของฉัน</div>
-                  <div className="text-3xl font-extrabold text-teal-300">{currentPlayer.score}</div>
+                  <div className="text-xs text-slate-400 font-bold uppercase tracking-wider">คะแนนของฉัน</div>
+                  <div className="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-cyan-200 to-teal-300 tracking-tight mt-0.5">
+                    {currentPlayer.score}
+                  </div>
                 </div>
-                <div className="text-right text-xs text-slate-400">
-                  เป้าหมาย: <b className="text-white">100</b><br />
-                  ห่าง: <b className="text-amber-300">±{Math.abs(currentPlayer.score - 100)}</b>
+                <div className="text-right space-y-1.5">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-teal-500/20 text-teal-300 border border-teal-500/40 font-bold text-xs sm:text-sm shadow-sm">
+                    <span>🎯 เป้าหมาย:</span>
+                    <span className="text-base font-black underline decoration-2 text-cyan-300">100</span>
+                  </div>
+                  <div>
+                    {Math.abs(currentPlayer.score - 100) === 0 ? (
+                      <span className="inline-block font-black text-emerald-300 bg-emerald-950/60 border border-emerald-400 px-2.5 py-0.5 rounded-lg text-xs shadow-xs">
+                        🌟 ตรงเป้าหมาย 100 พอดี! (±0)
+                      </span>
+                    ) : (
+                      <span className="inline-block font-bold text-amber-300 bg-amber-950/60 border border-amber-400/60 px-2.5 py-0.5 rounded-lg text-xs">
+                        ห่างจากเป้าหมาย: <b>±{Math.abs(currentPlayer.score - 100)}</b>
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
 
             {/* 4. COMPACT PLAYERS HUD */}
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase px-1">
+              <div className="text-xs font-bold text-slate-400 uppercase px-1">
                 ผู้เล่นในห้อง ({playerCount} คน)
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -686,22 +858,25 @@ export default function RoomPage() {
                   return (
                     <div
                       key={p.id}
-                      className={`p-2 rounded-xl border flex items-center justify-between text-xs ${
+                      className={`p-2.5 rounded-xl border-2 flex items-center justify-between text-xs transition-all ${
                         isCurrentTurn
-                          ? 'border-amber-400 bg-amber-500/10 ring-1 ring-amber-400/40'
+                          ? 'border-amber-400 bg-amber-950/50 shadow-md shadow-amber-950/40 text-amber-200'
                           : isMe
-                          ? 'border-teal-500/40 bg-teal-950/20'
-                          : 'border-slate-800 bg-slate-900/60'
+                          ? 'border-teal-500/60 bg-teal-950/40 text-teal-200'
+                          : 'border-indigo-900/80 bg-[#090d26] text-slate-300 shadow-sm'
                       }`}
                     >
                       <div className="truncate pr-1">
                         <div className="font-bold text-white truncate flex items-center gap-1">
                           <span>{p.name}</span>
-                          {p.isHost && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
+                          {p.isHost && <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                          {isMe && <span className="text-[10px] text-teal-400 font-semibold">(คุณ)</span>}
                         </div>
-                        <div className="text-[10px] text-slate-400">{p.handCount || p.hand?.length || 0} ใบ</div>
+                        <div className="text-[11px] text-slate-400">{p.handCount || p.hand?.length || 0} ใบ</div>
                       </div>
-                      <div className="font-extrabold text-teal-300 text-sm shrink-0">{p.score}</div>
+                      <div className="font-black text-cyan-300 text-sm sm:text-base bg-slate-900 px-2 py-0.5 rounded-lg border border-indigo-900 shrink-0">
+                        {p.score}
+                      </div>
                     </div>
                   );
                 })}
@@ -709,26 +884,12 @@ export default function RoomPage() {
             </div>
 
             {/* 5. MY HAND CARDS — 2 CARDS PER ROW MOBILE GRID */}
-            <div className="glass-panel p-3 sm:p-4 rounded-2xl border border-teal-500/40 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-teal-300">
-                  <Sparkles className="w-4 h-4 text-teal-400" />
+            <div className="p-3 sm:p-5 rounded-3xl border border-indigo-500/30 bg-[#0e1236]/90 shadow-2xl space-y-3">
+              <div className="flex items-center justify-between border-b border-indigo-900/60 pb-2.5">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-white">
+                  <Sparkles className="w-4 h-4 text-cyan-400" />
                   <span>การ์ดในมือ ({currentPlayer?.hand?.length || 0} ใบ)</span>
                 </div>
-
-                {otherPlayers.length > 0 && (
-                  <select
-                    value={selectedTargetId}
-                    onChange={(e) => setSelectedTargetId(e.target.value)}
-                    className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-0.5 text-white text-[11px]"
-                  >
-                    {otherPlayers.map((op) => (
-                      <option key={op.id} value={op.id}>
-                        เป้าหมาย: {op.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
               </div>
 
               {/* 2-Column Mobile Card Grid */}
@@ -739,121 +900,168 @@ export default function RoomPage() {
                   return (
                     <div
                       key={c.id}
-                      className="glass-card p-3 rounded-xl border border-slate-700/80 flex flex-col justify-between space-y-2 bg-slate-900/90 shadow-md"
+                      className={`p-3 rounded-2xl flex flex-col justify-between space-y-2.5 shadow-lg transition-transform hover:-translate-y-1 ${getCardContainerStyle(c.type, c.points)}`}
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
-                          <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${getCardTypeColor(c.type, c.points)}`}>
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-black/40 border border-white/20">
                             {c.type}
                           </span>
-                          <span className={`text-[11px] font-extrabold ${c.points >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          <span
+                            className={`text-xs font-black px-2 py-0.5 rounded-lg border transition-all ${
+                              c.points >= 0
+                                ? 'bg-black/40 border-white/20 text-white'
+                                : 'bg-red-950/80 border-red-500/60 text-red-500 shadow-[0_0_10px_rgba(239,68,68,0.35)]'
+                            }`}
+                          >
                             {pointsSign}
                           </span>
                         </div>
 
-                        <div className="font-bold text-white text-xs leading-snug line-clamp-2">
+                        <div className="font-black text-white text-xs sm:text-sm leading-snug line-clamp-2 drop-shadow-sm">
                           {c.name}
                         </div>
-                        <div className="text-[10px] text-slate-400 leading-tight line-clamp-2">
+                        <div className="text-[11px] text-white/85 leading-tight line-clamp-2">
                           {c.description}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1 pt-1.5 border-t border-slate-800">
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          disabled={!isMyTurn || isActionBusy}
+                      <div className="pt-2 border-t border-white/20">
+                        <button
+                          disabled={!canPlayCard || isActionBusy}
                           onClick={() =>
                             executeDebouncedAction(() => {
-                              playCard(c.id, selectedTargetId);
+                              playCard(c.id);
+                              setLocalPlayedInTurn(true);
                               soundManager.play(c.points >= 0 ? 'score_up' : 'score_down');
                             })
                           }
-                          className="flex-1 py-1 text-[11px] font-bold gap-0.5"
-                        >
-                          <Zap className="w-3 h-3" />
-                          <span>เล่น</span>
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={!isMyTurn || isActionBusy}
-                          onClick={() =>
-                            executeDebouncedAction(() => {
-                              discardCard(c.id);
-                              soundManager.play('card_discard');
-                            })
+                          className={`w-full py-2.5 rounded-xl text-xs font-black gap-1.5 border flex items-center justify-center transition-all shadow-md ${
+                            canPlayCard
+                              ? 'bg-slate-950/80 hover:bg-slate-900 text-white border-cyan-400/60 ring-1 ring-cyan-500/40 cursor-pointer active:scale-95'
+                              : 'bg-slate-950/40 text-slate-500 border-white/10 opacity-50 cursor-not-allowed'
+                          }`}
+                          title={
+                            !isMyTurn
+                              ? 'รอให้ถึงเทิร์นของคุณก่อน'
+                              : !hasDrawn
+                              ? '⚠️ ต้องกดจั่วการ์ดก่อน จึงจะสามารถลงการ์ดได้'
+                              : hasPlayedCard
+                              ? 'คุณลงการ์ดในเทิร์นนี้แล้ว กรุณากดจบเทิร์น'
+                              : 'กดเพื่อลงเล่นการ์ดนี้ (ปรับระดับคะแนนตัวเอง)'
                           }
-                          className="p-1 text-[11px] text-slate-400 hover:text-rose-400 border border-slate-800"
-                          title="ทิ้ง"
                         >
-                          <Trash2 className="w-3 h-3" />
-                        </Button>
+                          <Zap className={`w-3.5 h-3.5 ${canPlayCard ? 'text-amber-300' : 'text-slate-500'}`} />
+                          <span>
+                            {canPlayCard
+                              ? '⚡ เล่นการ์ด'
+                              : !hasDrawn && isMyTurn
+                              ? '🔒 ต้องจั่วการ์ดก่อน'
+                              : '⚡ เล่นการ์ด'}
+                          </span>
+                        </button>
                       </div>
                     </div>
                   );
                 })}
 
                 {(!currentPlayer?.hand || currentPlayer.hand.length === 0) && (
-                  <div className="col-span-full p-4 text-center text-slate-500 text-xs italic bg-slate-900/40 rounded-xl border border-slate-800">
+                  <div className="col-span-full p-4 text-center text-slate-400 text-xs italic bg-[#090d26] rounded-xl border border-indigo-900/80">
                     ไม่มีการ์ดในมือ
                   </div>
                 )}
               </div>
             </div>
 
-            {/* 6 & 7. ACTION BUTTONS (MIN HEIGHT 52PX FOR MOBILE TOUCH) */}
-            <div className="glass-panel p-3 rounded-2xl border border-teal-500/40">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <Button
-                  size="lg"
-                  variant="primary"
-                  disabled={!isMyTurn || isActionBusy}
+            {/* 6 & 7. ACTION BUTTONS */}
+            <div className="p-4 sm:p-5 rounded-3xl border border-indigo-500/30 bg-[#0e1236]/90 shadow-2xl space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* 1. DRAW BUTTON */}
+                <button
+                  disabled={!canDraw || isActionBusy}
                   onClick={() =>
                     executeDebouncedAction(() => {
                       sendGameAction('DRAW');
+                      setLocalDrawnInTurn(true);
                       soundManager.play('card_draw');
                     })
                   }
-                  className="min-h-[52px] text-base font-extrabold gap-2 shadow-teal-500/30"
+                  className={`min-h-[54px] rounded-2xl text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    canDraw
+                      ? 'bg-gradient-to-r from-teal-500 via-emerald-500 to-cyan-500 text-slate-950 shadow-lg shadow-teal-500/40 ring-2 ring-cyan-400 animate-pulse'
+                      : hasDrawn
+                      ? 'opacity-40 grayscale cursor-not-allowed bg-slate-900 text-slate-500 border border-slate-800'
+                      : 'opacity-40 cursor-not-allowed bg-slate-900 text-slate-500'
+                  }`}
+                  title={hasDrawn ? 'คุณจั่วการ์ดในเทิร์นนี้เรียบร้อยแล้ว' : 'กดเพื่อจั่วการ์ด'}
                 >
                   <Sparkles className="w-5 h-5" />
-                  <span>🃏 จั่วการ์ด</span>
-                </Button>
+                  {hasDrawn ? (
+                    <span>🃏 จั่วการ์ดแล้ว ✅</span>
+                  ) : (
+                    <span>🃏 จั่วการ์ด {canDraw ? '(กดเพื่อจั่ว)' : ''}</span>
+                  )}
+                </button>
 
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  disabled={!isMyTurn || isActionBusy}
+                {/* 2. END TURN / SKIP BUTTON */}
+                <button
+                  disabled={!canEndTurn || isActionBusy}
                   onClick={() =>
                     executeDebouncedAction(() => {
                       sendGameAction('END_TURN');
+                      setLocalPlayedInTurn(false);
+                      setLocalDrawnInTurn(false);
                       soundManager.play('card_discard');
                     })
                   }
-                  className="min-h-[52px] text-base font-extrabold gap-2 shadow-sky-500/30"
+                  className={`min-h-[54px] rounded-2xl text-base font-black flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    canEndTurn
+                      ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white shadow-lg shadow-purple-500/40 ring-2 ring-purple-400'
+                      : 'opacity-40 grayscale cursor-not-allowed bg-slate-900 text-slate-500 border border-slate-800'
+                  }`}
+                  title={
+                    !hasDrawn
+                      ? 'ต้องจั่วการ์ดก่อน จึงจะสามารถจบเทิร์นได้'
+                      : !hasPlayedCard
+                      ? 'ต้องลงการ์ดอย่างน้อย 1 ใบก่อน จึงจะสามารถจบเทิร์นได้'
+                      : 'จบเทิร์นและส่งต่อให้ผู้เล่นคนถัดไป'
+                  }
                 >
                   <RefreshCw className="w-5 h-5" />
-                  <span>🔄 จบเทิร์น</span>
-                </Button>
+                  {isMyTurn && !hasDrawn ? (
+                    <span>🔄 จบเทิร์น (ต้องจั่วก่อน ⚠️)</span>
+                  ) : isMyTurn && !hasPlayedCard ? (
+                    <span>🔄 จบเทิร์น (ต้องลงการ์ดก่อน ⚠️)</span>
+                  ) : (
+                    <span>🔄 จบเทิร์น</span>
+                  )}
+                </button>
               </div>
+
+              {/* Guide hint when not ready to end turn */}
+              {isMyTurn && (!hasDrawn || !hasPlayedCard) && (
+                <div className="text-xs text-amber-300 bg-amber-950/60 border border-amber-500/40 font-semibold text-center p-2.5 rounded-xl">
+                  {!hasDrawn
+                    ? '💡 กฎของเกม: คุณต้องกด "🃏 จั่วการ์ด" ก่อน'
+                    : '💡 กฎของเกม: คุณต้องเลือกกด "⚡ เล่นการ์ด" อย่างน้อย 1 ใบก่อน จึงจะสามารถกดจบเทิร์นได้'}
+                </div>
+              )}
             </div>
 
             {/* 15. COLLAPSIBLE GAME LOG */}
-            <div className="glass-panel p-3 rounded-2xl border border-slate-800 space-y-2">
+            <div className="p-3.5 rounded-2xl bg-[#0e1236]/90 border border-indigo-500/30 space-y-2">
               <button
                 onClick={() => setShowLog(!showLog)}
-                className="w-full flex items-center justify-between text-xs font-semibold text-slate-400"
+                className="w-full flex items-center justify-between text-xs font-semibold text-slate-400 cursor-pointer"
               >
                 <span>บันทึกการเล่น (Game Log)</span>
                 {showLog ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </button>
 
               {showLog && (
-                <div className="h-28 overflow-y-auto space-y-1 pr-1 font-mono text-[10px] text-slate-400 scrollbar-thin">
+                <div className="h-28 overflow-y-auto space-y-1 pr-1 font-mono text-[10px] text-slate-300 scrollbar-thin">
                   {gameState?.gameLog?.map((log) => (
-                    <div key={log.id} className="p-1 rounded bg-slate-950/60 border border-slate-800/80 flex items-center justify-between">
+                    <div key={log.id} className="p-1.5 rounded-lg bg-[#090d26] border border-indigo-950 flex items-center justify-between">
                       <span>{log.message}</span>
                       <span className="text-[8px] text-slate-500">{new Date(log.timestamp).toLocaleTimeString('th-TH')}</span>
                     </div>
@@ -867,6 +1075,27 @@ export default function RoomPage() {
         )}
 
       </div>
+
+      {/* 16. KNOWLEDGE QUIZ MODAL */}
+      {activeQuiz && (
+        <KnowledgeQuizModal
+          quiz={activeQuiz}
+          isMyQuiz={isMyQuiz}
+          onSubmitAnswer={(questionId, selectedIndex) => {
+            submitKnowledgeAnswer(questionId, selectedIndex);
+          }}
+          onDismiss={() => {
+            dismissKnowledgeQuiz();
+          }}
+        />
+      )}
+
+      {/* 17. HOW TO PLAY MODAL */}
+      <HowToPlayModal
+        isOpen={isHowToPlayOpen}
+        onClose={() => setIsHowToPlayOpen(false)}
+      />
     </main>
   );
 }
+

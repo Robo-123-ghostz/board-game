@@ -63,8 +63,8 @@ export function ServerSettingsModal({
           type="button"
           className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md border transition-all cursor-pointer ${
             isConnected
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+              ? 'bg-[#0f1838]/90 border-emerald-500/40 text-emerald-300 shadow-emerald-950/40 hover:border-emerald-400'
+              : 'bg-[#1e1022]/90 border-rose-500/40 text-rose-300 shadow-rose-950/40 hover:border-rose-400'
           }`}
           title="ตั้งค่าการเชื่อมต่อ Server"
         >
@@ -76,7 +76,7 @@ export function ServerSettingsModal({
           ) : (
             <>
               <WifiOff className="w-3.5 h-3.5 text-rose-400" />
-              <span>🔴 ยังไม่ได้เชื่อมต่อ Server</span>
+              <span>🔴 ยังไม่ได้เชื่อมต่อ</span>
             </>
           )}
           <Settings className="w-3.5 h-3.5 ml-0.5 opacity-70 hover:opacity-100" />
@@ -84,22 +84,22 @@ export function ServerSettingsModal({
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5 text-left">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in">
+          <div className="relative w-full max-w-md bg-[#0d1130] border border-indigo-500/30 rounded-3xl p-6 shadow-2xl space-y-5 text-left text-slate-100">
             <button
               onClick={handleClose}
               type="button"
-              className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors"
+              className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
 
-            <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
-              <div className="p-2 rounded-xl bg-teal-500/10 text-teal-400 border border-teal-500/20">
+            <div className="flex items-center gap-3 border-b border-indigo-900/60 pb-3">
+              <div className="p-2.5 rounded-2xl bg-indigo-950/80 text-cyan-400 border border-indigo-500/30">
                 <Server className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-slate-100">ตั้งค่า Socket Server URL</h3>
+                <h3 className="text-lg font-bold text-white">ตั้งค่า Socket Server URL</h3>
                 <p className="text-xs text-slate-400">ระบุ URL สำหรับเชื่อมต่อระบบห้องเล่นเกม</p>
               </div>
             </div>
@@ -108,10 +108,10 @@ export function ServerSettingsModal({
               <div className="flex items-center justify-between text-slate-300">
                 <span>สถานะปัจจุบัน:</span>
                 <span
-                  className={`font-semibold px-2.5 py-0.5 rounded-md border ${
+                  className={`font-semibold px-2.5 py-0.5 rounded-full border ${
                     isConnected
-                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
-                      : 'bg-rose-500/20 text-rose-400 border-rose-500/30'
+                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
+                      : 'bg-rose-950/60 text-rose-300 border-rose-500/40'
                   }`}
                 >
                   {isConnected ? '🟢 เชื่อมต่อแล้ว' : '🔴 ไม่ได้เชื่อมต่อ'}
@@ -119,51 +119,51 @@ export function ServerSettingsModal({
               </div>
               {activeServerUrl && (
                 <div className="text-slate-400 truncate">
-                  Active Endpoint: <code className="text-teal-300 bg-slate-800/80 px-1.5 py-0.5 rounded">{activeServerUrl}</code>
+                  Active Endpoint: <code className="text-cyan-300 bg-slate-900 px-1.5 py-0.5 rounded font-mono">{activeServerUrl}</code>
                 </div>
               )}
             </div>
 
             <form onSubmit={handleSaveUrl} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Server Socket.IO URL (เช่น Cloud Server / Tunnel URL)
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Server Socket.IO URL
                 </label>
                 <input
                   type="url"
                   placeholder="https://your-backend.onrender.com"
                   value={inputUrl}
                   onChange={(e) => setInputUrl(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-500 text-xs sm:text-sm font-mono"
+                  className="w-full px-3.5 py-2.5 bg-slate-900/90 border border-indigo-900/80 rounded-xl text-slate-100 placeholder-slate-500 focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-xs sm:text-sm font-mono"
                 />
-                <div className="mt-2 text-[11px] text-slate-400 leading-relaxed bg-slate-950/60 p-2.5 rounded-lg border border-slate-800 space-y-1">
-                  <p>✨ <b>เชื่อมต่ออัตโนมัติ:</b> ระบบจะตรวจจับและเชื่อมต่อเซิร์ฟเวอร์ให้อัตโนมัติ (Origin / Port 3001)</p>
-                  <p>💡 <b>หากใช้งานผ่าน Cloud (Netlify/Vercel):</b> หาก Backend อยู่บน Cloud ให้กรอก URL HTTPS ของ Backend ที่นี่</p>
+                <div className="mt-2 text-[11px] text-slate-400 leading-relaxed bg-slate-900/60 p-2.5 rounded-xl border border-indigo-950 space-y-1">
+                  <p>✨ <b>เชื่อมต่ออัตโนมัติ:</b> ระบบจะตรวจจับและเชื่อมต่อเซิร์ฟเวอร์ให้อัตโนมัติ</p>
                 </div>
               </div>
 
               {saveSuccess && (
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs">
+                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-medium">
                   <Check className="w-4 h-4" />
                   <span>บันทึกตั้งค่าเรียบร้อยแล้ว กำลังเชื่อมต่อ...</span>
                 </div>
               )}
 
-              <div className="flex items-center gap-2 pt-1">
-                <Button type="submit" variant="primary" size="sm" className="flex-1 text-xs py-2.5 font-semibold">
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs shadow-md shadow-indigo-600/30 transition-all cursor-pointer"
+                >
                   บันทึกและเชื่อมต่อ
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  variant="outline"
-                  size="sm"
                   onClick={handleResetUrl}
-                  className="text-xs py-2.5 gap-1 text-slate-400 hover:text-white"
+                  className="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer"
                   title="รีเซ็ตกลับเป็นค่าเริ่มต้น"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>รีเซ็ต</span>
-                </Button>
+                </button>
               </div>
             </form>
           </div>
@@ -172,3 +172,4 @@ export function ServerSettingsModal({
     </>
   );
 }
+

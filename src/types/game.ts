@@ -56,6 +56,7 @@ export interface FinalStanding {
   playerId: string;
   name: string;
   score: number;
+  knowledgePoints: number;
   distanceFrom100: number;
   rank: number;
   isWinner: boolean;
@@ -75,6 +76,7 @@ export interface EnginePlayer {
   knowledgePoints: number;
   isHost: boolean;
   isReady: boolean;
+  isBot?: boolean;
   connected: boolean;
   hand: Card[];
   handCount: number;
@@ -104,8 +106,11 @@ export interface EngineGameState {
   deckCount: number;
   discardPile: Card[];
   turnPhase: TurnPhase;
+  hasDrawn?: boolean;
+  hasPlayedCard?: boolean;
   gameLog: LogEntry[];
   activeQuiz?: ActiveQuizState | null;
+  usedQuestionIds?: string[];
   winnerId?: string;
   winnerName?: string;
   finalStandings?: FinalStanding[];
@@ -137,6 +142,7 @@ export interface Player {
   handCards: Card[];
   roomId?: string;
   isHost: boolean;
+  isBot?: boolean;
   joinedAt: Date | string;
 }
 
@@ -167,7 +173,6 @@ export interface Game {
   status: GameStatus;
   currentTurnPlayerId?: string;
   turnNumber: number;
-  turnTimeLimit: number;
   drawPileCount: number;
   discardPile: Card[];
   logs: GameLog[];
